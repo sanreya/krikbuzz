@@ -75,6 +75,6 @@ class FanChatIntegrationTest {
                 () -> chat.send(id, new FanChatController.SendMessage("sixth"), principal));
         assertEquals(429, limited.getStatusCode().value());
         assertEquals(3, chat.history(id, null, principal).size());
-        assertEquals(5, messages.countByMatchIdAndUserIdAndChatInningsAndChatOver(id, user.getId(), 1, 1));
+        assertEquals(5, messages.countByMatchIdAndUserIdAndCreatedAtGreaterThan(id, user.getId(), Instant.EPOCH));
     }
 }
