@@ -29,3 +29,48 @@
   .roster-panel { padding: 14px; }
   .roster-row { flex-wrap: wrap; }
 }
+
+/* Roster and player selection */
+.team-player-field { grid-column: 1 / -1; min-width: 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.player-field-heading, .roster-identity, .player-choice-head, .player-picker-tools { display: flex; align-items: center; gap: 12px; }
+.player-field-heading { justify-content: space-between; margin-bottom: 14px; }
+.player-field-heading h3, .roster-expanded h3 { margin: 0; font: 600 16px var(--display); }
+.player-field-heading p, .roster-expanded p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.player-picker { min-width: 0; }
+.player-picker-tools { flex-wrap: wrap; margin-bottom: 12px; gap: 8px; }
+.player-search { display: flex; align-items: center; gap: 8px; flex: 1 1 200px; min-width: 0; height: 40px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 9px; color: var(--muted); background: var(--bg); }
+.player-search input, .roster-form .player-search input { flex: 1; min-width: 0; width: 100%; height: auto; padding: 0; border: 0; background: transparent; color: var(--text); outline: none; }
+.player-search:focus-within { border-color: var(--green); }
+.player-search button { display: grid; place-items: center; border: 0; background: transparent; cursor: pointer; }
+.player-picker-tools select, .player-filter { width: auto; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.player-filter { cursor: pointer; }
+.player-filter.active { color: var(--green); border-color: var(--green-dark); }
+.player-picker-list, .roster-detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 10px; }
+.player-picker-list { max-height: 440px; overflow: auto; padding: 3px; }
+.player-choice { display: block; min-width: 0; padding: 13px; text-align: left; border: 1px solid var(--line-strong); border-radius: 11px; background: var(--surface-2); color: var(--text); }
+button.player-choice { cursor: pointer; }
+button.player-choice:hover:not(:disabled) { border-color: var(--green-dark); }
+.player-choice.selected { border-color: var(--green-dark); background: #1d2c1c; }
+.player-choice:disabled { cursor: default; opacity: .58; }
+.player-choice-head { gap: 10px; }
+.player-avatar, .team-mark { width: 40px; height: 40px; flex: 0 0 40px; display: grid; place-items: center; border-radius: 10px; background: #243329; color: var(--green); overflow: hidden; }
+.player-avatar img, .team-mark img { width: 100%; height: 100%; object-fit: cover; }
+.team-mark img { object-fit: contain; }
+.player-choice-name { min-width: 0; flex: 1; }
+.player-choice-name strong, .player-choice-name small { display: block; }
+.player-choice-name strong { font-size: 14px; overflow-wrap: anywhere; }
+.player-choice-name small { margin-top: 3px; font-size: 11px; color: var(--green); }
+.player-choice-check { display: grid; place-items: center; width: 23px; height: 23px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--muted); }
+.selected .player-choice-check { background: var(--green); color: var(--bg); border-color: var(--green); }
+.player-details { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.player-empty { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+.roster-identity { min-width: 0; }
+.roster-item + .roster-item { border-top: 1px solid var(--line); }
+.roster-item .roster-row { border-top: 0; }
+.roster-expanded { padding: 10px 0 16px; }
+.roster-expanded h3 { margin-bottom: 12px; color: var(--muted); }
+@media (max-width: 600px) {
+  .player-picker-tools .player-search { flex-basis: 100%; }
+  .player-picker-list { max-height: 380px; }
+  .player-field-heading { align-items: flex-start; }
+}

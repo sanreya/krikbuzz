@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api, getApiError } from './api'
+import { PlayerPicker } from './PlayerPicker'
+import type { RosterPlayer } from './PlayerPicker'
 import './RosterPage.css'
 
 type Team = { id: number; name: string; shortName: string; playerIds: number[] }
-type Player = { id: number; name: string; role?: string | null }
+type Player = RosterPlayer
 type SavedSquad = { teamId: number; playerIds: number[]; captainId: number | null }
 
 const formatRole = (role?: string | null) =>
@@ -19,6 +21,7 @@ export function SquadPage() {
   const [captainId, setCaptainId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadedSquadTeamId, setLoadedSquadTeamId] = useState<number | null>(null)
+  const [failedSquadTeamId, setFailedSquadTeamId] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -42,38 +45,32 @@ export function SquadPage() {
         if (cancelled) return
         setPlayerIds(data.playerIds)
         setCaptainId(data.captainId)
+        setLoadedSquadTeamId(teamId)
       })
       .catch((requestError: unknown) => {
-        if (!cancelled) setError(getApiError(requestError, 'Could not load this team’s saved squad.'))
-      })
-      .finally(() => {
-        if (!cancelled) setLoadedSquadTeamId(teamId)
+        if (!cancelled) {
+          setError(getApiError(requestError, 'Could not load this team’s saved squad.'))
+          setFailedSquadTeamId(teamId)
+        }
       })
     return () => { cancelled = true }
   }, [teamId])
 
-  const squadLoading = teamId !== null && loadedSquadTeamId !== teamId
+  const squadLoading = teamId !== null && loadedSquadTeamId !== teamId && failedSquadTeamId !== teamId
 
   function changeTeam(nextTeamId: number | null) {
     setTeamId(nextTeamId)
     setPlayerIds([])
     setCaptainId(null)
     setLoadedSquadTeamId(null)
+    setFailedSquadTeamId(null)
     setError('')
     setNotice('')
   }
 
-  function togglePlayer(playerId: number, checked: boolean) {
-    if (checked) {
-      setPlayerIds((current) => [...current, playerId])
-    } else {
-      setPlayerIds((current) => current.filter((id) => id !== playerId))
-      if (captainId === playerId) setCaptainId(null)
-    }
-  }
-
   async function saveSquad(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (teamId === null || loadedSquadTeamId !== teamId) return
     setError('')
     setNotice('')
     const selectedPlayers = players.filter((player) => playerIds.includes(player.id))
@@ -101,12 +98,13 @@ export function SquadPage() {
 
   const selectedTeam = teams.find((team) => team.id === teamId)
   const selectedPlayers = players.filter((player) => playerIds.includes(player.id))
+  const availablePlayers = players.filter((player) => selectedTeam?.playerIds.includes(player.id) || playerIds.includes(player.id))
 
   return <div className="roster-page page-enter">
     <section className="welcome-row">
       <div><span className="eyebrow"><span className="status-dot" /> ADMINISTRATION</span>
         <h1>Team squads<span className="heading-period">.</span></h1>
-        <p>Set each team’s playing XI and captain once. Scheduling will use the saved squads.</p></div>
+        <p>Choose a playing XI and captain from each team’s roster. Scheduling uses the saved XI.</p></div>
       <Link className="button button-secondary" to="/admin/schedule">Schedule match</Link>
     </section>
     {error && <div className="form-error" role="alert">{error}</div>}
@@ -137,19 +135,14 @@ export function SquadPage() {
       <section className="roster-panel">
         <div className="roster-panel-head"><div><h2>{selectedTeam?.name ?? 'Playing XI'}</h2><p>Choose exactly 11 players. Selected players will be assigned to this team.</p></div>
           <span className="count-chip">{playerIds.length}/11</span></div>
-        {squadLoading ? <p>Loading saved squad…</p> : <fieldset className="roster-picker squad-picker">
-          <legend>Available players</legend>
-          {players.map((player) => <label key={player.id}>
-            <input id={`squad-player-${player.id}`} name="playerIds" type="checkbox" checked={playerIds.includes(player.id)}
-              disabled={playerIds.length >= 11 && !playerIds.includes(player.id)}
-              onChange={(event) => togglePlayer(player.id, event.target.checked)} />
-            {player.name}{player.role ? ` (${formatRole(player.role)})` : ''}
-          </label>)}
-        </fieldset>}
+        {squadLoading ? <p>Loading saved squad…</p> : failedSquadTeamId === teamId ? <p>Unable to load this squad. Select another team and return to retry.</p>
+          : availablePlayers.length ? <PlayerPicker key={teamId} players={availablePlayers} selectedIds={playerIds} limit={11} disabled={busy}
+            onChange={(ids) => { setPlayerIds(ids); if (captainId !== null && !ids.includes(captainId)) setCaptainId(null) }} />
+          : <p>No registered players. <Link to="/admin/teams">Manage the team roster</Link> first.</p>}
         <p>The XI needs at least one wicketkeeper and one bowler or all rounder.</p>
       </section>
       <div className="roster-actions">
-        <button className="button button-primary" disabled={busy || squadLoading}>{busy ? 'Saving squad…' : 'Save team squad'}</button>
+        <button className="button button-primary" disabled={busy || squadLoading || loadedSquadTeamId !== teamId}>{busy ? 'Saving squad…' : 'Save team squad'}</button>
         <Link className="button button-secondary" to="/admin/schedule">Cancel</Link>
       </div>
     </form>}
