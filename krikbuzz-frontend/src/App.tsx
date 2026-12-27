@@ -6,6 +6,7 @@ import {
   LogOut, Menu, Radio, Shield, Sparkles, Trophy, UserRound, X,
 } from 'lucide-react'
 import { api, getApiError } from './api'
+import { apiBaseUrl } from './config'
 import { AuthProvider } from './AuthContext'
 import { useAuth } from './useAuth'
 import { RosterPage } from './RosterPage'
@@ -326,7 +327,7 @@ function LiveMatchPage() {
     const connect = () => {
       if (disposed) return
       setConnection(reconnectCountRef.current ? 'reconnecting' : 'connecting')
-      const apiBase = new URL(import.meta.env.VITE_API_BASE_URL || '/api', window.location.href)
+      const apiBase = new URL(apiBaseUrl, window.location.href)
       const protocol = apiBase.protocol === 'https:' ? 'wss:' : 'ws:'
       const socketBase = (import.meta.env.VITE_WS_BASE_URL as string | undefined)?.replace(/\/$/, '')
         || `${protocol}//${apiBase.host}${apiBase.pathname.replace(/\/$/, '').replace(/\/api$/, '')}`

@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-const backendTarget = 'http://localhost:8080'
+const backendTarget = 'https://krikbuzz-backend.onrender.com/api'
 
 // https://vite.dev/config/
 export default defineConfig({

@@ -13,6 +13,8 @@ npm run dev
 
 Vite proxies `/api` requests and the live WebSocket to `http://localhost:8080`, so the backend does not need a separate browser CORS configuration. Copy `.env.example` to `.env` only when overriding the defaults.
 
+The shared API URL lives in `src/config.ts`. Development defaults to `/api`, and production defaults to `https://krikbuzz-backend.onrender.com/api`. Set `VITE_API_BASE_URL` in a local `.env` file or in the hosting provider's environment variables to override it. Vite reads this value at build time, so redeploy after changing it.
+
 Admins configure a team's playing XI and captain from **Squads** before scheduling. The schedule form then needs only the teams, start time, and venue.
 
 ## Checks
