@@ -1,0 +1,9 @@
+.innings-summaries { padding: clamp(20px, 4vw, 36px); }
+.innings-summaries h2 { margin: 4px 0 0; font: 600 26px var(--display); color: var(--text); }
+.innings-summaries > p { color: var(--muted); }
+.innings-summary-list { display: grid; gap: 14px; margin-top: 18px; }
+.innings-summary-card { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 18px; overflow-wrap: anywhere; }
+.innings-summary-card h3 { color: var(--text); margin: 6px 0; }
+.innings-summary-card p, .innings-summary-card li { color: var(--muted); line-height: 1.55; font-size: 14px; }
+.innings-summary-card ol { padding-left: 22px; margin-bottom: 0; }
+.innings-summary-card li + li { margin-top: 5px; }

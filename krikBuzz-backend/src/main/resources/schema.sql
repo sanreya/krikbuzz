@@ -52,3 +52,14 @@ CREATE TABLE IF NOT EXISTS match_question_quota (
     used INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (match_id, innings, over_no)
 );
+
+CREATE TABLE IF NOT EXISTS innings_summary_jobs (
+    match_id VARCHAR(50) NOT NULL,
+    innings INTEGER NOT NULL,
+    state VARCHAR(20) NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    available_at BIGINT NOT NULL,
+    summary TEXT,
+    highlights TEXT,
+    PRIMARY KEY (match_id, innings)
+);

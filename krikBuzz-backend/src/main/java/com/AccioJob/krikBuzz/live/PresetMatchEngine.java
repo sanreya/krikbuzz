@@ -96,6 +96,8 @@ public class PresetMatchEngine {
                 ball.total(), ball.wickets(), ball.legalBalls(), rate, ball.seq(), Timestamp.from(now), in.getId());
         if (updated == 0) jdbc.update("INSERT INTO match_scorecards (match_id,innings_id,total_runs,wickets,legal_balls,run_rate,last_sequence_number,updated_at) VALUES (?,?,?,?,?,?,?,?)",
                 id, in.getId(), ball.total(), ball.wickets(), ball.legalBalls(), rate, ball.seq(), Timestamp.from(now));
+        if (finished(ball)) jdbc.update("INSERT INTO innings_summary_jobs (match_id,innings,state,attempts,available_at) VALUES (?,?,'WAIT',0,?)",
+                id, number, System.currentTimeMillis());
         return ball;
     }
     private boolean finished(Ball ball) { return ball.legalBalls() >= 120 || ball.wickets() >= 10; }

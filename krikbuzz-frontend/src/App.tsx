@@ -15,6 +15,7 @@ import { SquadPage } from './SquadPage'
 import { PredictionPanel } from './PredictionPanel'
 import { FanChat } from './FanChat'
 import { MatchQuestions } from './MatchQuestions'
+import { InningsSummaries } from './InningsSummaries'
 import { OfflineScorecardsPage, ScorecardTable } from './Scorecard'
 import { readScorecard, saveScorecard } from './offlineScorecard'
 import './App.css'
@@ -272,7 +273,7 @@ function LiveMatchPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [connection, setConnection] = useState<'connecting' | 'live' | 'reconnecting' | 'disconnected'>('connecting')
-  const [tab, setTab] = useState<'commentary' | 'scorecard' | 'squads' | 'questions'>('commentary')
+  const [tab, setTab] = useState<'commentary' | 'scorecard' | 'squads' | 'questions' | 'summaries'>('commentary')
   const [eventEffect, setEventEffect] = useState('')
   const [simulating, setSimulating] = useState(false)
   const [simError, setSimError] = useState('')
@@ -461,7 +462,7 @@ function LiveMatchPage() {
 
         <section className="details-panel">
           <div className="tabs" role="tablist" aria-label="Match details">
-            {(['commentary', 'scorecard', 'squads', 'questions'] as const).map((item) => <button key={item} role="tab" aria-selected={tab === item} className={`tab-button${tab === item ? ' active' : ''}`} onClick={() => setTab(item)}>{item === 'commentary' ? 'Commentary' : item === 'scorecard' ? 'Scorecard' : item === 'squads' ? 'Squads' : 'Ask AI'}{item === 'commentary' && <span className="tab-count">{balls.length}</span>}</button>)}
+            {(['commentary', 'scorecard', 'squads', 'questions', 'summaries'] as const).map((item) => <button key={item} role="tab" aria-selected={tab === item} className={`tab-button${tab === item ? ' active' : ''}`} onClick={() => setTab(item)}>{item === 'commentary' ? 'Commentary' : item === 'scorecard' ? 'Scorecard' : item === 'squads' ? 'Squads' : item === 'questions' ? 'Ask AI' : 'Innings summaries'}{item === 'commentary' && <span className="tab-count">{balls.length}</span>}</button>)}
             {tab === 'commentary' && <span className="feed-live-indicator"><span /> BALL-BY-BALL</span>}
           </div>
           {tab === 'commentary' && <div className="commentary-layout">
@@ -473,6 +474,8 @@ function LiveMatchPage() {
           {tab === 'scorecard' && <ScorecardTable balls={balls} />}
           {tab === 'squads' && <div className="unsupported-state"><div className="unsupported-icon"><UserRound size={20} /></div><span className="eyebrow">SQUADS</span><h3>Teams are warming up</h3><p>Squad details will show here when they’re available from the match API.</p></div>}
           {tab === 'questions' && <MatchQuestions key={score.id} matchId={score.id} />}
+          {tab === 'summaries' && <InningsSummaries key={score.id} matchId={score.id}
+            completedCount={new Set(balls.filter((ball) => ball.legalBalls >= 120 || ball.wickets >= 10).map((ball) => ball.innings)).size} />}
         </section>
       </>}
     </div>
