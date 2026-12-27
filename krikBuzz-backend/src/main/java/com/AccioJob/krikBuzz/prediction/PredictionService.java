@@ -20,12 +20,12 @@ import java.util.*;
 public class PredictionService {
     private final WindowRepository windows;
     private final PredictionRepository predictions;
-    private final RedisLeaderboardService rankings;
+    private final LeaderboardService rankings;
     private final EntityManager em;
     private final JdbcTemplate jdbc;
     private final Duration duration;
     private final ApplicationEventPublisher events;
-    public PredictionService(WindowRepository windows, PredictionRepository predictions, RedisLeaderboardService rankings,
+    public PredictionService(WindowRepository windows, PredictionRepository predictions, LeaderboardService rankings,
             EntityManager em, JdbcTemplate jdbc, ApplicationEventPublisher events,
             @Value("${prediction.window-seconds:300}") long seconds) {
         this.windows = windows; this.predictions = predictions; this.rankings = rankings;

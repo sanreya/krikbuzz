@@ -15,6 +15,9 @@ public class LiveScheduler {
     private volatile boolean ready;
     public LiveScheduler(LiveMatchService matches) { this.matches = matches; }
     @Scheduled(fixedRateString = "${live.simulation.interval-ms:3000}")
-    public void tick() { if (ready) matches.generate(); }
+    public void tick() { if (ready) {
+
+        System.out.println("SIMULATOR TICK");matches.generate();
+    } }
     @EventListener public void ready(ApplicationReadyEvent event) { ready = true; }
 }
