@@ -45,7 +45,8 @@ public class SecurityConfig {
                         // Public endpoints
                         .requestMatchers(
                                 "/auth/**",
-                                "/actuator/**"
+                                "/actuator/**",
+                                "/health"
                         ).permitAll()
 
                         .requestMatchers("/admin/**").hasRole("ADMIN")

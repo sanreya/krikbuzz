@@ -234,7 +234,9 @@ Status reflects the current implementation. **Done** means implemented. **Partia
 
 ## Database migrations and administrator accounts
 
-Flyway manages the backend schema through
+The default `local` profile disables Flyway for existing local databases. Hibernate still validates the schema at startup. To enable migrations explicitly, start with the `prod` profile or set `SPRING_FLYWAY_ENABLED=true`.
+
+Flyway manages the backend schema when enabled through
 `krikBuzz-backend/src/main/resources/db/migration/V1__initial_schema.sql`.
 The redundant `schema.sql` has been removed. Hibernate validates the schema
 at startup. See the [database schema report](krikBuzz-backend/docs/database-schema-report.md)
