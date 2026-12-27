@@ -6,6 +6,7 @@ import com.AccioJob.krikBuzz.Repository.*;
 import com.AccioJob.krikBuzz.Admin.Controller.RosterController;
 import com.AccioJob.krikBuzz.match.Orchestrator.Orchestrator;
 import com.AccioJob.krikBuzz.match.Service.MatchScheduleService;
+import com.AccioJob.krikBuzz.match.Service.MatchSetupService;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,6 +20,7 @@ import static org.mockito.Mockito.*;
 class MatchCreationIntegrationTest {
     @Autowired Orchestrator orchestrator;
     @Autowired MatchScheduleService scheduling;
+    @Autowired MatchSetupService automaticSetup;
     @Autowired RosterController rosterController;
     @Autowired MatchRepository matches;
     @Autowired MatchTeamRepository matchTeams;
@@ -120,6 +122,16 @@ class MatchCreationIntegrationTest {
         assertEquals(22, squads.count());
         assertEquals(2, squads.findAll().stream().filter(squad -> Boolean.TRUE.equals(squad.getCaptain())).count());
         assertEquals("T1 vs T2", booking.name());
+    }
+    @Test void automaticBookingCreatesRandomXisAndSkipsOccupiedSlot() {
+        var end = java.time.Instant.now().plusSeconds(4 * 60 * 60);
+        var booking = scheduling.scheduleAutomatic(automaticSetup, end).orElseThrow();
+        assertEquals(22, squads.count());
+        assertEquals(2, matchTeams.count());
+        assertEquals(1, innings.count());
+        assertEquals(end, booking.endTime());
+        assertTrue(scheduling.scheduleAutomatic(automaticSetup, end).isEmpty());
+        assertEquals(1, matches.count());
     }
     @Test void rollsBackWhenOverCannotBeSaved() {
         doThrow(new IllegalStateException("simulated failure")).when(overs).save(any(Over.class));

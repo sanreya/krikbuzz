@@ -76,7 +76,7 @@ export function FanChat({ matchId, userName }: { matchId: string; userName?: str
     setSending(true)
     setSendError('')
     try {
-      const response = await api.post<ChatMessage>('/matches/' + encodeURIComponent(matchId) + '/chat', { content })
+      const response = await api.post<ChatMessage>('/matches/' + encodeURIComponent(matchId) + '/chat', { text: content })
       follow.current = true
       setMessages((current) => mergeMessages(current, [response.data]))
       setDraft('')
@@ -113,7 +113,7 @@ export function FanChat({ matchId, userName }: { matchId: string; userName?: str
             maxLength={500} disabled={sending} onChange={(event) => setDraft(event.target.value)} />
           <button type="submit" disabled={!ready || sending || !draft.trim()} aria-label="Send message"><Send size={17} /></button>
         </div>
-        <small>{userName ? `Sending as ${userName} · ` : ` ` }5 messages per over</small>
+        <small>{userName ? `Sending as ${userName} · ` : ` ` }5 messages per 10 seconds</small>
       </form>
     </section>}
     <button type="button" className="fan-chat-toggle" aria-expanded={open} aria-controls="fan-chat-window"

@@ -2,6 +2,7 @@ package com.AccioJob.krikBuzz.chat;
 
 import com.AccioJob.krikBuzz.Entity.Match;
 import com.AccioJob.krikBuzz.live.LiveBallStore;
+import java.time.Instant;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import org.springframework.http.HttpStatus;
@@ -28,6 +29,9 @@ public class FanChatService {
         // The match lock also serializes delivery generation and concurrent chat submissions.
         if (em.find(Match.class, matchId, LockModeType.PESSIMISTIC_WRITE) == null)
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Match not found");
+        Instant now = Instant.now();
+        if (messages.countByMatchIdAndUserIdAndCreatedAtAfter(matchId, userId, now.minusSeconds(10)) >= 5)
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "You can send up to 5 messages every 10 seconds.");
         var last = balls.last(matchId).orElse(null);
         int innings = last == null ? 1 : last.innings();
         int legalBalls = last == null ? 0 : last.legalBalls();
@@ -36,8 +40,6 @@ public class FanChatService {
             legalBalls = 0;
         }
         int over = Math.min(20, legalBalls / 6 + 1);
-        if (messages.countByMatchIdAndUserIdAndChatInningsAndChatOver(matchId, userId, innings, over) >= 5)
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "You have used your 5 messages for this over.");
         return messages.saveAndFlush(new FanChatMessage(matchId, userId, name, content, innings, over));
     }
 

@@ -4,18 +4,23 @@ Responsive React + TypeScript match centre for the Krikbuzz Spring Boot API.
 
 ## Run locally
 
-Start the backend on port `8080`, then run:
+Run:
 
 ```powershell
 npm install
 npm run dev
 ```
 
-Vite proxies `/api` requests and the live WebSocket to `http://localhost:8080`, so the backend does not need a separate browser CORS configuration. Copy `.env.example` to `.env` only when overriding the defaults.
+Vite proxies `/api` requests and the live WebSocket to the hosted backend
+configured as `backendTarget` in `vite.config.ts`. To use a local backend,
+change that target to `http://localhost:8080`. Copy `.env.example` to
+`.env` only when overriding the frontend defaults.
 
 The shared API URL lives in `src/config.ts`. Development defaults to `/api`, and production defaults to `https://krikbuzz-backend.onrender.com/api`. Set `VITE_API_BASE_URL` in a local `.env` file or in the hosting provider's environment variables to override it. Vite reads this value at build time, so redeploy after changing it.
 
-Admins configure a team's playing XI and captain from **Squads** before scheduling. The schedule form then needs only the teams, start time, and venue.
+Admins configure a team's playing XI and captain from **Squads** before
+manual scheduling. The schedule form then needs only the teams, start time,
+and venue. Automatic fixtures select eligible XIs independently.
 
 ## Checks
 
@@ -33,4 +38,7 @@ The production build generates a versioned service worker and precaches the app 
 
 To try it locally, run `npm run build` and `npm run preview`, open a match with the backend available, then switch the browser offline and reload **Saved scorecards**. The first online visit must finish installing the service worker.
 
-The live socket uses `/ws` and resumes with the latest match ID and delivery sequence. Vite proxies it to the backend's `/api/matches/demo/live-socket` route. Production gateways need the same mapping. `VITE_WS_BASE_URL` can override the socket origin and path prefix.
+The live socket uses `/ws` and resumes with the latest match ID and delivery
+sequence. Vite proxies it to the backend's `/api/matches/demo/live-socket`
+route. The backend Docker image provides this mapping through Caddy in
+production. `VITE_WS_BASE_URL` can override the socket origin and path prefix.

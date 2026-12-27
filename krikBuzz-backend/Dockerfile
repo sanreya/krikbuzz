@@ -7,12 +7,17 @@ COPY src ./src
 
 RUN mvn clean package -DskipTests
 
+FROM caddy:2 AS gateway
+
 FROM eclipse-temurin:25-jre
 
 WORKDIR /app
 
 COPY --from=build /app/target/*.jar app.jar
+COPY --from=gateway /usr/bin/caddy /usr/bin/caddy
+COPY Caddyfile /app/Caddyfile
+COPY start.sh /app/start.sh
 
 EXPOSE 8080
 
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["/bin/bash", "/app/start.sh"]

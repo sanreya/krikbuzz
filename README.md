@@ -35,7 +35,19 @@ npm install
 npm run dev
 ```
 
-Open the URL printed by Vite. Its development proxy forwards `/api` requests and WebSocket traffic to port 8080. The frontend's `.env.example` lists the API and WebSocket base URL overrides.
+Open the URL printed by Vite. The development proxy currently targets the
+hosted backend configured in `krikbuzz-frontend/vite.config.ts`. To use the
+local backend, change `backendTarget` there to `http://localhost:8080`.
+The frontend's `.env.example` lists API and WebSocket base URL overrides.
+
+### Demo login details
+
+| Role | Email | Password | Availability |
+| --- | --- | --- | --- |
+| Admin | `admin@gmail.com` | `12345678` | Supplied demo credentials. The account must already be provisioned in the database. |
+| Fan | `fan@example.com` | `FanDemo123!` | Example credentials. Register through signup before logging in. |
+
+These credentials are for local demonstrations only. Signup creates fan accounts. No shared admin account is created automatically.
 
 ## Offline scorecard PWA
 
@@ -62,21 +74,22 @@ Open a match online and allow the service worker to install. Switch the browser 
 
 The startup roster initializer fills missing team membership links from existing player and team records. It preserves existing links. National teams use matching countries; franchise rosters are deterministic demo allocations. The initializer does not create the underlying team and player catalogue. Configure playing XIs before scheduling.
 
-The generator checks scheduled matches rather than creating a new fixture on every completion. Without a scheduled match in its time window, it produces no balls. The default scheduler tick is 3,750 ms and prediction windows default to 300 seconds.
+The generator checks scheduled matches. An automatic job also selects random eligible teams and playing XIs every four hours at UTC boundaries. On startup it attempts to fill the current slot. Occupied slots are skipped, preserving manual bookings. Automatic scheduling can be disabled with `live.auto-schedule.enabled=false`. The default simulation tick is 3,000 ms and prediction windows default to 300 seconds.
 
 ## API overview
 
-All paths below include the backend's `/api` context path.
+HTTP paths below include the backend's `/api` context path. The gateway
+exposes the WebSocket at `/ws`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/actuator/health` | Application health |
+| GET | `/api/health`, `/api/actuator/health` | Application health |
 | POST | `/api/auth/signup`, `/api/auth/login` | Create an account or sign in |
 | GET | `/api/matches`, `/api/matches/{id}` | List matches or read match state |
 | GET | `/api/matches/{id}/balls?since=12` | Read balls after the given sequence |
-| POST | `/api/matches/{id}/questions` | Ask AI a question about this match |
+| POST | `/api/matches/{id}/ask`, `/api/matches/{id}/questions` | Ask AI a question about this match |
 | GET | `/api/matches/{id}/questions/quota` | Read the shared allowance for the current over |
-| WS | `/ws?matchId={id}&since={seq}` | Replay and live ball messages through the frontend proxy |
+| WS | `/ws?matchId={id}&since={seq}` | Replay and live ball messages through the gateway |
 | WS | `/api/matches/demo/live-socket?matchId={id}&since={seq}` | Direct backend socket |
 | POST | `/api/matches/schedule` | Schedule a match |
 | POST | `/api/matches/{id}/simulate` | Request a simulation tick for a scheduled match |
@@ -88,14 +101,15 @@ All paths below include the backend's `/api` context path.
 
 A prediction body can be `{"innings":1,"over":1,"bucket":"6-10"}`. Buckets are `0-5`, `6-10` and `11+`. Exact picks earn 10 points and adjacent picks earn 3. The leaderboard ranks exact guesses, breaking ties by combined response time and then user ID.
 
-A chat submission uses `{"content":"Great over!"}`. Approved messages are published. Blocked messages return HTTP 422. The limit is five submissions per match over. The client polls published messages every 1.5 seconds while chat is open.
+A chat submission uses `{"text":"Great over!"}`. The older `content` field is also accepted. Approved messages are published. Blocked messages return HTTP 422. Each fan can submit five messages per match in a rolling 10-second window. The client polls published messages every 1.5 seconds while chat is open.
 
 Save the `matchId` and `seq` of each processed ball for reconnects. The socket sends missed balls in order before live updates. HTTP replay also accepts `sinceMatchId` when using the `demo` alias. See [reconnect and replay](krikBuzz-backend/docs/reconnect-replay.md) for protocol background.
 
 The Vite development server maps `/ws` to the backend's
-`/api/matches/demo/live-socket`, preserving query parameters. In production,
-configure your application gateway to forward `/ws` to that backend path with
-WebSocket upgrades. Direct backend clients can use the backend path above.
+`/api/matches/demo/live-socket`, preserving query parameters. The backend
+Docker image includes a Caddy gateway that provides the same mapping in
+production. Deploy the updated Docker image to enable this route. Direct
+backend clients can still use the internal socket path above.
 `VITE_WS_BASE_URL` overrides the socket origin and optional path prefix.
 
 The `LiveSocketFanoutTest` opens 50 real WebSocket connections, checks delivery
@@ -124,7 +138,10 @@ latency require separate measurement.
 
 Spring properties `live.simulation.interval-ms` and `prediction.window-seconds` control the tick interval and prediction window. Pass them as application arguments, for example `--prediction.window-seconds=30`, for a shorter local demo.
 
-Commentary starts with a score-based template. With a Groq key, a background worker generates a factual line from stored ball data and retries failed jobs up to three times. The template remains if generation fails. Chat uses a local profanity filter when the AI provider is unavailable or unconfigured.
+Commentary starts with a score-based template. With a Groq key, a background
+worker attempts AI commentary for selected deliveries once. The template
+remains if generation fails. Chat uses a local profanity filter when the AI
+provider is unavailable or unconfigured.
 
 ### AI commentary and match Q&A
 
@@ -156,7 +173,9 @@ and questions without enough recorded data receive a scope or availability
 response. The answer displays the sequence used when available. Questions and
 answers are kept in the current UI session.
 
-For API access, send `POST /api/matches/{id}/questions` with
+For API access, send `POST /api/matches/{id}/ask` with
+`{"question":"Who has scored the most runs?"}` to receive `{"answer":"..."}`.
+The extended `POST /api/matches/{id}/questions` route also accepts
 `{"question":"Who has scored the most runs?"}`. Questions are limited to
 300 characters. The response contains `status`, `answer` and
 `throughSequence`. Status is `answered`, `out_of_scope` or `unavailable`.
@@ -177,6 +196,17 @@ prompt and completion token counts.
 
 Redis live notifications and leaderboard caching are independently configurable. PostgreSQL holds the authoritative records. For multiple instances, use the same database and Redis server, and enable the simulator on only one instance. See [Redis setup](krikBuzz-backend/docs/redis-pubsub.md).
 
+## AI usage log
+
+| Tool | Usage | Verification |
+| --- | --- | --- |
+| Codex | Assisted with Teams and Squads UI improvements, API contract updates and documentation. | Frontend builds and backend compilation passed after the API changes. |
+| Groq | Used by the application for grounded ball commentary and match Q&A when configured. | Responses are based on stored match data. Q&A can return an unavailable or out-of-scope response. |
+| OpenAI | Used by the application for fan chat moderation when configured. | A local profanity filter is available when the provider is unavailable or unconfigured. |
+
+The runtime entries describe implemented behavior. Live provider calls depend on
+configured API keys and were not verified as part of the documentation update.
+
 ## Checks
 
 Run backend tests from `krikBuzz-backend` and frontend checks from `krikbuzz-frontend`.
@@ -191,7 +221,14 @@ npm run build
 npm test
 ```
 
-Backend tests use H2 and disable scheduled simulation. The Redis leaderboard integration test requires `REDIS_TEST_PORT` to point to a running Redis instance. The 50-client latency target and 100,000-fan capacity require load testing.
+Backend tests use H2 and disable scheduled simulation. The Redis leaderboard
+integration test requires `REDIS_TEST_PORT` to point to a running Redis
+instance. The 50-client local test covers fan-out and reconnect replay.
+Production latency and 100,000-fan capacity require separate load testing.
+
+The latest local backend run on 2026-12-27 reported 44 tests, 42 passed,
+zero failures and two Redis tests skipped. This run did not verify live AI
+provider calls or the deployed gateway.
 
 ## Requirements checklist
 
@@ -203,19 +240,33 @@ Status reflects the current implementation. **Done** means implemented. **Partia
 | --- | --- | --- | --- |
 | M1 | Signup, login and fan/admin roles | Done | Account endpoints and server-side roles are implemented. |
 | M2 | Sequenced deliveries and ball-accurate scoreboard | Done | Deliveries, legal-ball overs, wickets and run rate are persisted. |
-| M3 | WebSocket fan-out within one second and ordered reconnect replay | Done | `/ws` is mapped by the Vite proxy. A 50-client local WebSocket integration test verifies latency and ordered replay. Production requires the equivalent gateway mapping. |
+| M3 | WebSocket fan-out within one second and ordered reconnect replay | Partial | The 50-client local test passed. The Docker gateway maps `/ws`; deployed latency remains unverified. |
 | M4 | Over predictions, locking, scoring and leaderboard | Done | One pick per window. Exact buckets earn 10 points and adjacent buckets earn 3. |
-| M5 | Realtime chat, five messages per 10 seconds and AI moderation | Done | Moderation and published chat are implemented. The limit is five submissions per over, and the client polls for messages. |
-| M6 | Grounded AI ball commentary and Ask the match | Done | Groq commentary and match-specific Q&A use stored match data when configured. |
+| M5 | Realtime chat, five messages per 10 seconds and AI moderation | Partial | The rolling limit and moderation are implemented. The client polls every 1.5 seconds. Live provider behavior remains unverified. |
+| M6 | Grounded AI ball commentary and Ask the match | Partial | Q&A uses stored match data. AI commentary is attempted on selected legal deliveries; other balls use templates. |
 | M7 | Responsive UI with loading, empty, error and accessibility states | Done | React provides the match centre and interface states. Broader accessibility testing remains useful. |
 
 ### Good to have and bonus
 
 | ID | Requirement | Status | Notes |
 | --- | --- | --- | --- |
-| G1 | Redis pub/sub across two instances | Done | Optional live notifications and database recovery are implemented. See the [two-instance setup](krikBuzz-backend/docs/redis-pubsub.md) for verification. |
-| G2 | AI innings summary with three highlights | Done | No innings summary generator is implemented. |
+| G1 | Redis pub/sub across two instances | Partial | Optional notifications and database recovery are implemented. Two-instance verification remains outstanding. See the [setup](krikBuzz-backend/docs/redis-pubsub.md). |
+| G2 | AI innings summary with three highlights | Partial | The worker, API and UI are implemented. Live Groq generation remains unverified. |
 | Bonus | Offline scorecard PWA | Done | The production PWA caches the app shell and saves read-only scorecards for matches opened online. See [Offline scorecard PWA](#offline-scorecard-pwa). |
+
+### Remaining verification and gaps
+
+- Deploy the Docker gateway and measure WebSocket latency on the public URL.
+- Run the Redis integration tests and the two-instance exercise.
+- Verify Groq commentary, Q&A and innings summaries, and OpenAI moderation with
+  live provider responses.
+- The simulator creates four-hour fixtures with generated IDs. The `demo`
+  alias points to the latest logged match. Prediction windows and completed
+  fixtures can interrupt the stream.
+- The match-centre Squads tab is a placeholder. Admin squad management is
+  available separately.
+- The full test run does not include a dedicated HTTP contract suite.
+  Wicket push notifications and voice questions are not implemented.
 
 ### Evaluation checklist
 
@@ -230,7 +281,7 @@ Status reflects the current implementation. **Done** means implemented. **Partia
 | Engineering | Tests, documentation, commits and UX | 15 |
 | Bonus | Working bonus features | +30 |
 
-The requested `/api/health` route remains outstanding. Actuator health is available at `/api/actuator/health`.
+The lightweight `/api/health` route returns `{"status":"ok"}`. Actuator health is also available at `/api/actuator/health`.
 
 ## Database migrations and administrator accounts
 
@@ -243,7 +294,6 @@ The [architecture document](architecture.md) describes how persistence fits
 into the application.
 The `users` table stores the account name, email, password hash, role,
 active flag and timestamps. Administrator accounts use the `ADMIN` role.
-Public signup creates `FAN` accounts. No shared administrator credentials
-are included in the schema or repository. An administrator account must
-be provisioned separately with a password hash compatible with the
-application's password encoder.
+Public signup creates `FAN` accounts. The demo credentials above are
+documented for reference. The admin account must already exist in the
+deployment database.

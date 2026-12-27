@@ -28,6 +28,24 @@ public class MatchScheduleService {
     public record Request(Instant startTime, String venue, Side home, Side away) {}
     public record Booking(String id, String name, MatchStatus status, Instant startTime, Instant endTime) {}
 
+    // Automatic fixtures use the same booking lock and setup services as manual fixtures.
+    public synchronized Optional<Booking> scheduleAutomatic(MatchSetupService automaticSetup, Instant end) {
+        return transactions.execute(status -> {
+            Instant start = Instant.now();
+            if (!end.isAfter(start)) return Optional.empty();
+            if (matches.existsByStatusInAndStartTimeLessThanAndEndTimeGreaterThan(
+                    List.of(MatchStatus.UPCOMING, MatchStatus.LIVE, MatchStatus.COMPLETED), end, start))
+                return Optional.empty();
+            SetupData selection = automaticSetup.prepare();
+            Match match = setup.create(selection);
+            match.setStartTime(start);
+            match.setEndTime(end);
+            match = toss.toss(match);
+            innings.initializeFirst(match);
+            return Optional.of(new Booking(match.getId(), match.getMatchName(), match.getStatus(), start, end));
+        });
+    }
+
     // Serialize bookings within this application instance through transaction commit.
     public synchronized Booking schedule(Request request) {
         return transactions.execute(status -> {

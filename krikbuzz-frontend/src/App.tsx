@@ -17,6 +17,7 @@ import { PredictionPanel } from './PredictionPanel'
 import { FanChat } from './FanChat'
 import { MatchQuestions } from './MatchQuestions'
 import { InningsSummaries } from './InningsSummaries'
+import { MatchSquads } from './MatchSquads'
 import { OfflineScorecardsPage, ScorecardTable } from './Scorecard'
 import { readScorecard, saveScorecard } from './offlineScorecard'
 import './App.css'
@@ -473,7 +474,7 @@ function LiveMatchPage() {
             </div>
           </div>}
           {tab === 'scorecard' && <ScorecardTable balls={balls} />}
-          {tab === 'squads' && <div className="unsupported-state"><div className="unsupported-icon"><UserRound size={20} /></div><span className="eyebrow">SQUADS</span><h3>Teams are warming up</h3><p>Squad details will show here when they’re available from the match API.</p></div>}
+          {tab === 'squads' && <MatchSquads key={score.id} matchId={score.id} />}
           {tab === 'questions' && <MatchQuestions key={score.id} matchId={score.id} />}
           {tab === 'summaries' && <InningsSummaries key={score.id} matchId={score.id}
             completedCount={new Set(balls.filter((ball) => ball.legalBalls >= 120 || ball.wickets >= 10).map((ball) => ball.innings)).size} />}

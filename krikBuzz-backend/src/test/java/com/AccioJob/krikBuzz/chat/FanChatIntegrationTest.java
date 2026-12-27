@@ -27,6 +27,7 @@ class FanChatIntegrationTest {
     @Autowired FanChatRepository messages;
     @Autowired MatchRepository matches;
     @Autowired UserRepository users;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @MockitoBean ChatModerator moderator;
 
     @BeforeEach void approveByDefault() {
@@ -76,5 +77,8 @@ class FanChatIntegrationTest {
         assertEquals(429, limited.getStatusCode().value());
         assertEquals(3, chat.history(id, null, principal).size());
         assertEquals(5, messages.countByMatchIdAndUserIdAndChatInningsAndChatOver(id, user.getId(), 1, 1));
+        jdbc.update("UPDATE fan_chat_messages SET created_at = ? WHERE match_id = ? AND user_id = ?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(11)), id, user.getId());
+        assertEquals("after cooldown", chat.send(id, new FanChatController.SendMessage("after cooldown"), principal).content());
     }
 }

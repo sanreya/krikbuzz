@@ -13,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import com.fasterxml.jackson.annotation.JsonAlias;
 
 @RestController
 @RequestMapping("/matches/{matchId}/chat")
@@ -29,7 +30,7 @@ public class FanChatController {
         this.moderator = moderator;
     }
 
-    public record SendMessage(@NotBlank @Size(max = 500) String content) {}
+    public record SendMessage(@JsonAlias("content") @NotBlank @Size(max = 500) String text) {}
     public record Message(Long id, Long userId, String name, String content, Instant createdAt) {
         static Message from(FanChatPublication publication) {
             var m = publication.getMessage();
@@ -66,7 +67,7 @@ public class FanChatController {
         if (principal == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         checkMatch(matchId);
         var user = principal.getUser();
-        var message = service.reserve(matchId, user.getId(), user.getName(), request.content().trim());
+        var message = service.reserve(matchId, user.getId(), user.getName(), request.text().trim());
         ModerationState decision = moderator.review(message.getContent());
         var publication = service.decide(message.getId(), decision);
         if (decision == ModerationState.BLOCKED)
