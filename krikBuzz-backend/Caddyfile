@@ -2,9 +2,9 @@ http://:{$PORT:8080} {
     @liveSocket path /ws
     handle @liveSocket {
         rewrite * /api/matches/demo/live-socket
-        reverse_proxy 127.0.0.1:18080
+        reverse_proxy 127.0.0.1:{$BACKEND_PORT}
     }
     handle {
-        reverse_proxy 127.0.0.1:18080
+        reverse_proxy 127.0.0.1:{$BACKEND_PORT}
     }
 }
