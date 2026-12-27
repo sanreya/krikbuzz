@@ -20,6 +20,15 @@ Admins configure a team's playing XI and captain from **Squads** before scheduli
 ```powershell
 npm run lint
 npm run build
+npm test
 ```
+
+## Offline scorecards
+
+Opening a match while online saves its latest score and delivery history on the device. The **Saved scorecards** link opens read-only batting summaries, including when the backend or internet is unavailable. The installed app opens this page by default. Scores remain at their last saved values until the match is opened online again. Chat, predictions and live updates require a connection.
+
+The production build generates a versioned service worker and precaches the app shell. Serve `dist` over HTTPS (or localhost) with SPA fallback to `index.html` for routes such as `/offline-scorecards`. Service workers are enabled in production builds, not Vite development mode.
+
+To try it locally, run `npm run build` and `npm run preview`, open a match with the backend available, then switch the browser offline and reload **Saved scorecards**. The first online visit must finish installing the service worker.
 
 The live socket uses `/ws` and resumes with the latest match ID and delivery sequence. Vite proxies it to the backend's `/api/matches/demo/live-socket` route. Production gateways need the same mapping. `VITE_WS_BASE_URL` can override the socket origin and path prefix.

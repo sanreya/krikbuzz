@@ -37,6 +37,21 @@ npm run dev
 
 Open the URL printed by Vite. Its development proxy forwards `/api` requests and WebSocket traffic to port 8080. The frontend's `.env.example` lists the API and WebSocket base URL overrides.
 
+## Offline scorecard PWA
+
+Open a match while online to save its score and delivery history on the device. The **Saved scorecards** link opens read-only innings summaries with batting runs, balls faced and strike rate. Saved scores show their last save time and can be viewed without signing in. Live updates, chat and predictions require a connection.
+
+The production build generates a versioned service worker that caches the app shell. The installable app opens the saved scorecards page by default. Serve `dist` over HTTPS or localhost with SPA fallback to `index.html` for routes such as `/offline-scorecards`.
+
+To try it locally, start the backend, then run the following from `krikbuzz-frontend`.
+
+```powershell
+npm run build
+npm run preview
+```
+
+Open a match online and allow the service worker to install. Switch the browser to offline mode, then reload **Saved scorecards**. Service worker registration is enabled in production builds only.
+
 ## Match workflow
 
 1. Sign in with an account that can administer teams and matches.
@@ -173,6 +188,7 @@ Run backend tests from `krikBuzz-backend` and frontend checks from `krikbuzz-fro
 ```powershell
 npm run lint
 npm run build
+npm test
 ```
 
 Backend tests use H2 and disable scheduled simulation. The Redis leaderboard integration test requires `REDIS_TEST_PORT` to point to a running Redis instance. The 50-client latency target and 100,000-fan capacity require load testing.
@@ -200,7 +216,7 @@ Status reflects the current implementation. **Done** means implemented. **Partia
 | G1 | Redis pub/sub across two instances | Done | Optional live notifications and database recovery are implemented. See the [two-instance setup](krikBuzz-backend/docs/redis-pubsub.md) for verification. |
 | G2 | AI innings summary with three highlights | Pending | No innings summary generator is implemented. |
 | Bonus | Wicket push notifications | Pending | Push notifications are not implemented. |
-| Bonus | Offline scorecard PWA | Pending | Offline support is not implemented. |
+| Bonus | Offline scorecard PWA | Done | The production PWA caches the app shell and saves read-only scorecards for matches opened online. See [Offline scorecard PWA](#offline-scorecard-pwa). |
 | Bonus | Voice Ask the match | Pending | Voice input is not implemented. |
 
 ### Evaluation checklist

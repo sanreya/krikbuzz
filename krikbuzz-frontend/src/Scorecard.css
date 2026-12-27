@@ -1,0 +1,16 @@
+.scorecard-tables, .saved-scorecards { display: grid; gap: 20px; }
+.scorecard-innings { padding: 22px; }
+.scorecard-innings h3 { margin: 0 0 6px; }
+.scorecard-note { color: var(--muted); margin: 6px 0 16px; }
+.scorecard-scroll { overflow-x: auto; }
+.scorecard-scroll table { width: 100%; border-collapse: collapse; text-align: left; }
+.scorecard-scroll th, .scorecard-scroll td { padding: 12px 10px; border-bottom: 1px solid var(--line); }
+.scorecard-scroll thead { color: var(--muted); }
+.scorecard-scroll tbody th { font-weight: 500; }
+.offline-page { max-width: 850px; margin: 0 auto; padding: 32px 20px; }
+.offline-page > .eyebrow { display: block; margin-top: 24px; }
+.offline-page > h1 { font-family: var(--display); }
+.offline-page .back-link { display: inline-block; margin: 12px 0; }
+.saved-scorecards a { display: grid; gap: 6px; background: var(--surface); padding: 18px; border: 1px solid var(--line); border-radius: 12px; }
+.saved-scorecards span { color: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }

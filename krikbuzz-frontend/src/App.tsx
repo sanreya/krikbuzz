@@ -15,6 +15,8 @@ import { SquadPage } from './SquadPage'
 import { PredictionPanel } from './PredictionPanel'
 import { FanChat } from './FanChat'
 import { MatchQuestions } from './MatchQuestions'
+import { OfflineScorecardsPage, ScorecardTable } from './Scorecard'
+import { readScorecard, saveScorecard } from './offlineScorecard'
 import './App.css'
 
 const lastLiveKey = 'krikbuzz:last-live'
@@ -57,6 +59,7 @@ function AppLayout() {
           <Brand />
           <nav className={`main-nav${menuOpen ? ' nav-open' : ''}`} aria-label="Main navigation">
             <Link to="/matches" onClick={() => setMenuOpen(false)}>Matches</Link>
+            <Link to="/offline-scorecards" onClick={() => setMenuOpen(false)}>Saved scorecards</Link>
             <a href="/matches#live" onClick={() => setMenuOpen(false)}>Live centre <span className="nav-live-dot" /></a>
             {user?.role === 'ADMIN' && <>
               <Link to="/admin/players" onClick={() => setMenuOpen(false)}>Players</Link>
@@ -162,6 +165,7 @@ function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
             </button>
           </form>
           <p className="auth-switch">{isSignup ? 'Already have an account?' : 'New to Krikbuzz?'} <Link to={isSignup ? '/login' : '/signup'}>{isSignup ? 'Sign in' : 'Create an account'}</Link></p>
+          <p className="auth-switch"><Link to="/offline-scorecards">View saved scorecards</Link></p>
           <p className="auth-privacy"><Shield size={13} /> Your account details stay secure.</p>
         </div>
       </div>
@@ -312,6 +316,10 @@ function LiveMatchPage() {
   }, [id, loadMatch])
 
   useEffect(() => {
+    if (score && !loading && !error) saveScorecard(score, balls)
+  }, [score, balls, loading, error])
+
+  useEffect(() => {
     if (!canConnect) return
     let disposed = false
     const connect = () => {
@@ -423,7 +431,10 @@ function LiveMatchPage() {
   return (
     <div className="live-page page-enter">
       <div className="back-row"><button className="back-link" onClick={() => navigate('/matches')}><ArrowLeft size={15} /> All matches</button><span className="breadcrumb-dot">/</span><span>{score?.name || 'Match centre'}</span></div>
-      {loading ? <div className="live-loader"><CricketLoader label="Walking out to the crease" /></div> : error ? <ErrorPanel message={error} onRetry={() => { setLoading(true); setError(''); void loadMatch(id) }} /> : score && <>
+      {loading ? <div className="live-loader"><CricketLoader label="Walking out to the crease" /></div> : error ? <>
+        <ErrorPanel message={error} onRetry={() => { setLoading(true); setError(''); void loadMatch(id) }} />
+        {readScorecard(id) && <Link className="back-link" to={`/offline-scorecards/${encodeURIComponent(id)}`}>View saved scorecard <ArrowRight size={15} /></Link>}
+      </> : score && <>
         <section className={`live-score-hero ${eventEffect ? `event-${eventEffect}` : ''}`}>
           <div className="score-hero-glow" />
           <div className="score-hero-header"><span className={`live-pill${score.status === 'LIVE' ? '' : ' status-muted'}`}><span />{score.status === 'LIVE' ? connectionLabel : score.status}</span><span className="hero-match-name">{score.name || 'Live match'}</span><span className="hero-seq">BALL #{score.seq ?? 0}</span></div>
@@ -459,7 +470,7 @@ function LiveMatchPage() {
               {sortedBalls.length ? sortedBalls.map((ball) => <CommentaryItem key={ball.seq} ball={ball} />) : <EmptyState icon={<Radio size={20} />} title="The first ball is coming" body="Live commentary will appear here with every delivery." />}
             </div>
           </div>}
-          {tab === 'scorecard' && <div className="unsupported-state"><div className="unsupported-icon"><Activity size={20} /></div><span className="eyebrow">SCORECARD</span><h3>It’s not in the feed yet</h3><p>The current API shares the live score and delivery history. A full batting scorecard isn’t available yet.</p></div>}
+          {tab === 'scorecard' && <ScorecardTable balls={balls} />}
           {tab === 'squads' && <div className="unsupported-state"><div className="unsupported-icon"><UserRound size={20} /></div><span className="eyebrow">SQUADS</span><h3>Teams are warming up</h3><p>Squad details will show here when they’re available from the match API.</p></div>}
           {tab === 'questions' && <MatchQuestions key={score.id} matchId={score.id} />}
         </section>
@@ -498,6 +509,8 @@ function NotFoundPage() {
 
 function AuthRoutes() {
   return <AuthProvider><BrowserRouter><Routes>
+    <Route path="/offline-scorecards" element={<OfflineScorecardsPage />} />
+    <Route path="/offline-scorecards/:id" element={<OfflineScorecardsPage />} />
     <Route path="/login" element={<AuthPage mode="login" />} />
     <Route path="/signup" element={<AuthPage mode="signup" />} />
     <Route path="/*" element={<ProtectedApp />} />
