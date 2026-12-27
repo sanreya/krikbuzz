@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { MessageCircle, Send, X } from 'lucide-react'
 import { api, getApiError } from './api'
 import './FanChat.css'
@@ -87,7 +88,7 @@ export function FanChat({ matchId, userName }: { matchId: string; userName?: str
     }
   }
 
-  return <aside className="fan-chat">
+  return createPortal(<aside className="fan-chat">
     {open && <section className="fan-chat-window" id="fan-chat-window" aria-label="Live fan chat">
       <header className="fan-chat-header">
         <span className="fan-chat-icon"><MessageCircle size={19} /></span>
@@ -119,5 +120,5 @@ export function FanChat({ matchId, userName }: { matchId: string; userName?: str
       onClick={() => setOpen((value) => !value)}>
       {open ? <X size={19} /> : <MessageCircle size={19} />}<span>{open ? 'Close chat' : 'Fan chat'}</span>
     </button>
-  </aside>
+  </aside>, document.body)
 }

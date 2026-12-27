@@ -22,4 +22,4 @@ npm run lint
 npm run build
 ```
 
-The live socket currently uses the backend's `/api/matches/demo/live-socket` route and resumes with the latest match ID and delivery sequence. Match details not exposed by the API, such as a full scorecard, squad list, or future fixtures, are shown as unavailable rather than fabricated.
+The live socket uses `/ws` and resumes with the latest match ID and delivery sequence. Vite proxies it to the backend's `/api/matches/demo/live-socket` route. Production gateways need the same mapping. `VITE_WS_BASE_URL` can override the socket origin and path prefix.

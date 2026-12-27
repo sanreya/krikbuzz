@@ -28,6 +28,10 @@ class MatchCreationIntegrationTest {
     @Autowired TeamRepository teams;
     @Autowired TeamPlayerRepository memberships;
     @Autowired jakarta.persistence.EntityManagerFactory emf;
+    @Autowired com.AccioJob.krikBuzz.matchqa.MatchContextService questionContext;
+    @Autowired com.AccioJob.krikBuzz.live.LiveBallStore liveBalls;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired com.AccioJob.krikBuzz.matchqa.QuestionQuotaService questionQuota;
 
     @BeforeEach void seed() {
         overs.deleteAllInBatch(); innings.deleteAllInBatch(); squads.deleteAllInBatch();
@@ -58,6 +62,44 @@ class MatchCreationIntegrationTest {
         assertNotEquals(response.striker().id(), response.nonStriker().id());
         var bowling = squads.findPlayingXi(response.id(), response.bowlingTeam().id());
         assertTrue(bowling.stream().anyMatch(s -> s.getPlayer().getId().equals(response.openingBowler().id())));
+    }
+    @Test void questionContextContainsOnlySelectedMatchFacts() {
+        var match = orchestrator.simulate();
+        var first = questionContext.snapshot(match.id());
+        assertEquals(2, first.teams().size());
+        assertTrue(first.teams().stream().allMatch(team -> team.playingXi().size() == 11));
+        assertEquals(0, first.throughSequence());
+        var ball = new com.AccioJob.krikBuzz.live.Ball(900001, 1, 1, 1, true, 4, false,
+                "Player 1-0", "Player 2-1", 4, 0, 1, "Four", System.currentTimeMillis(), 0, 1, match.id());
+        liveBalls.insert(ball);
+        try {
+            var context = questionContext.snapshot(match.id());
+            assertEquals(900001, context.throughSequence());
+            assertEquals(4, context.innings().getFirst().runs());
+            assertEquals(4, context.innings().getFirst().batting().getFirst().runs());
+            assertEquals(1, context.recent().size());
+        } finally {
+            jdbc.update("DELETE FROM live_ball WHERE seq=?", ball.seq());
+        }
+    }
+    @Test void questionQuotaResetsForTheNextOver() {
+        var match = orchestrator.simulate();
+        var ball = new com.AccioJob.krikBuzz.live.Ball(900002, 1, 1, 6, true, 0, false,
+                "Batter", "Bowler", 0, 0, 6, "Dot ball", System.currentTimeMillis(), 0, 1, match.id());
+        try {
+            for (int i = 0; i < 5; i++) assertEquals(4 - i, questionQuota.reserve(match.id()).remaining());
+            var error = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> questionQuota.reserve(match.id()));
+            assertEquals(429, error.getStatusCode().value());
+            liveBalls.insert(ball);
+            var next = questionQuota.state(match.id());
+            assertEquals(2, next.over());
+            assertEquals(5, next.remaining());
+            assertEquals(4, questionQuota.reserve(match.id()).remaining());
+        } finally {
+            jdbc.update("DELETE FROM live_ball WHERE seq=?", ball.seq());
+            jdbc.update("DELETE FROM match_question_quota WHERE match_id=?", match.id());
+        }
     }
     @Test void schedulesMatchUsingSavedTeamSquads() {
         List<Team> selectedTeams = teams.findAll().stream()

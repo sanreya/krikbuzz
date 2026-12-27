@@ -62,7 +62,7 @@ public class LiveMatchService {
             if (!predictions.mayGenerate(target, matchPrevious, now)) return null;
             Ball ball = engine.advance(previous, target);
             store.insert(ball);
-            commentary.enqueue(ball.seq());
+            commentary.enqueue(ball);
             predictions.settle(ball);
             return ball;
         });

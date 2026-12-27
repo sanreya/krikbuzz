@@ -14,6 +14,7 @@ import { SchedulePage } from './SchedulePage'
 import { SquadPage } from './SquadPage'
 import { PredictionPanel } from './PredictionPanel'
 import { FanChat } from './FanChat'
+import { MatchQuestions } from './MatchQuestions'
 import './App.css'
 
 const lastLiveKey = 'krikbuzz:last-live'
@@ -267,7 +268,7 @@ function LiveMatchPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [connection, setConnection] = useState<'connecting' | 'live' | 'reconnecting' | 'disconnected'>('connecting')
-  const [tab, setTab] = useState<'commentary' | 'scorecard' | 'squads'>('commentary')
+  const [tab, setTab] = useState<'commentary' | 'scorecard' | 'squads' | 'questions'>('commentary')
   const [eventEffect, setEventEffect] = useState('')
   const [simulating, setSimulating] = useState(false)
   const [simError, setSimError] = useState('')
@@ -319,11 +320,11 @@ function LiveMatchPage() {
       const apiBase = new URL(import.meta.env.VITE_API_BASE_URL || '/api', window.location.href)
       const protocol = apiBase.protocol === 'https:' ? 'wss:' : 'ws:'
       const socketBase = (import.meta.env.VITE_WS_BASE_URL as string | undefined)?.replace(/\/$/, '')
-        || `${protocol}//${apiBase.host}${apiBase.pathname.replace(/\/$/, '')}`
+        || `${protocol}//${apiBase.host}${apiBase.pathname.replace(/\/$/, '').replace(/\/api$/, '')}`
       const saved = readCursor()
       const cursorId = saved?.matchId === activeIdRef.current ? saved.matchId : activeIdRef.current
       const cursorSeq = saved?.matchId === cursorId ? Math.max(seqRef.current, saved.seq) : seqRef.current
-      const socket = new WebSocket(`${socketBase}/matches/demo/live-socket?matchId=${encodeURIComponent(cursorId)}&since=${cursorSeq}`)
+      const socket = new WebSocket(`${socketBase}/ws?matchId=${encodeURIComponent(cursorId)}&since=${cursorSeq}`)
       const updatedDuringRefresh = new Set<number>()
       socketRef.current = socket
       socket.onopen = () => {
@@ -449,7 +450,7 @@ function LiveMatchPage() {
 
         <section className="details-panel">
           <div className="tabs" role="tablist" aria-label="Match details">
-            {(['commentary', 'scorecard', 'squads'] as const).map((item) => <button key={item} role="tab" aria-selected={tab === item} className={`tab-button${tab === item ? ' active' : ''}`} onClick={() => setTab(item)}>{item === 'commentary' ? 'Commentary' : item === 'scorecard' ? 'Scorecard' : 'Squads'}{item === 'commentary' && <span className="tab-count">{balls.length}</span>}</button>)}
+            {(['commentary', 'scorecard', 'squads', 'questions'] as const).map((item) => <button key={item} role="tab" aria-selected={tab === item} className={`tab-button${tab === item ? ' active' : ''}`} onClick={() => setTab(item)}>{item === 'commentary' ? 'Commentary' : item === 'scorecard' ? 'Scorecard' : item === 'squads' ? 'Squads' : 'Ask AI'}{item === 'commentary' && <span className="tab-count">{balls.length}</span>}</button>)}
             {tab === 'commentary' && <span className="feed-live-indicator"><span /> BALL-BY-BALL</span>}
           </div>
           {tab === 'commentary' && <div className="commentary-layout">
@@ -460,6 +461,7 @@ function LiveMatchPage() {
           </div>}
           {tab === 'scorecard' && <div className="unsupported-state"><div className="unsupported-icon"><Activity size={20} /></div><span className="eyebrow">SCORECARD</span><h3>It’s not in the feed yet</h3><p>The current API shares the live score and delivery history. A full batting scorecard isn’t available yet.</p></div>}
           {tab === 'squads' && <div className="unsupported-state"><div className="unsupported-icon"><UserRound size={20} /></div><span className="eyebrow">SQUADS</span><h3>Teams are warming up</h3><p>Squad details will show here when they’re available from the match API.</p></div>}
+          {tab === 'questions' && <MatchQuestions key={score.id} matchId={score.id} />}
         </section>
       </>}
     </div>

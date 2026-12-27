@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-A cricket match centre with a Spring Boot backend and a responsive React client. It supports scheduled simulated matches, live scores and commentary, over predictions, leaderboards, and moderated fan chat.
+A cricket match centre with a Spring Boot backend and a responsive React client. It supports scheduled simulated matches, live scores and AI commentary, match-specific AI Q&A, over predictions, leaderboards, and moderated fan chat.
 
 ## Project layout
 
@@ -43,7 +43,7 @@ Open the URL printed by Vite. Its development proxy forwards `/api` requests and
 2. Use **Squads** to select a playing XI and captain for each team. Each XI needs 11 distinct active team members, a wicketkeeper, and a bowler or all-rounder.
 3. Use **Schedule** to choose two teams, a future start time and a venue. A booking reserves a four-hour slot and cannot overlap another booking.
 4. The scheduler advances matches in their scheduled window. Before each over, a prediction window opens and play waits until it closes. Signed-in fans can submit one bucket prediction per over.
-5. Follow the live match centre for scores, ball commentary, predictions, leaderboard and fan chat.
+5. Follow the live match centre for scores, ball commentary, predictions, leaderboard and fan chat. Open **Ask AI** to ask a question about the selected match.
 
 The startup roster initializer fills missing team membership links from existing player and team records. It preserves existing links. National teams use matching countries; franchise rosters are deterministic demo allocations. The initializer does not create the underlying team and player catalogue. Configure playing XIs before scheduling.
 
@@ -59,7 +59,10 @@ All paths below include the backend's `/api` context path.
 | POST | `/api/auth/signup`, `/api/auth/login` | Create an account or sign in |
 | GET | `/api/matches`, `/api/matches/{id}` | List matches or read match state |
 | GET | `/api/matches/{id}/balls?since=12` | Read balls after the given sequence |
-| WS | `/api/matches/demo/live-socket?matchId={id}&since={seq}` | Replay and live ball messages |
+| POST | `/api/matches/{id}/questions` | Ask AI a question about this match |
+| GET | `/api/matches/{id}/questions/quota` | Read the shared allowance for the current over |
+| WS | `/ws?matchId={id}&since={seq}` | Replay and live ball messages through the frontend proxy |
+| WS | `/api/matches/demo/live-socket?matchId={id}&since={seq}` | Direct backend socket |
 | POST | `/api/matches/schedule` | Schedule a match |
 | POST | `/api/matches/{id}/simulate` | Request a simulation tick for a scheduled match |
 | GET, POST | `/api/matches/{id}/predictions` | Read the window or submit a pick |
@@ -74,6 +77,19 @@ A chat submission uses `{"content":"Great over!"}`. Approved messages are publis
 
 Save the `matchId` and `seq` of each processed ball for reconnects. The socket sends missed balls in order before live updates. HTTP replay also accepts `sinceMatchId` when using the `demo` alias. See [reconnect and replay](krikBuzz-backend/docs/reconnect-replay.md) for protocol background.
 
+The Vite development server maps `/ws` to the backend's
+`/api/matches/demo/live-socket`, preserving query parameters. In production,
+configure your application gateway to forward `/ws` to that backend path with
+WebSocket upgrades. Direct backend clients can use the backend path above.
+`VITE_WS_BASE_URL` overrides the socket origin and optional path prefix.
+
+The `LiveSocketFanoutTest` opens 50 real WebSocket connections, checks delivery
+within one second, and checks replay before subsequent live delivery. Run it
+from `krikBuzz-backend` with
+`.\mvnw.cmd -Dtest=LiveSocketFanoutTest test`.
+This is a local single-instance integration test. Production and multi-instance
+latency require separate measurement.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -86,14 +102,56 @@ Save the `matchId` and `seq` of each processed ball for reconnects. The socket s
 | `LIVE_REDIS_ENABLED` | `false` | Enable Redis live notifications |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | Redis connection |
 | `LEADERBOARD_REDIS_ENABLED` | `true` | Enable Redis leaderboard cache |
-| `GROQ_API_KEY` | empty | Enable generated ball commentary |
-| `GROQ_MODEL` | `openai/gpt-oss-20b` | Commentary model |
+| `GROQ_API_KEY` | empty | Enable AI ball commentary and match Q&A |
+| `GROQ_MODEL` | `openai/gpt-oss-20b` | Groq model for commentary and Q&A |
 | `OPENAI_API_KEY` | empty | Enable AI chat moderation |
 | `CHAT_MODERATION_MODEL` | `gpt-4o-mini` | Chat moderation model |
 
 Spring properties `live.simulation.interval-ms` and `prediction.window-seconds` control the tick interval and prediction window. Pass them as application arguments, for example `--prediction.window-seconds=30`, for a shorter local demo.
 
 Commentary starts with a score-based template. With a Groq key, a background worker generates a factual line from stored ball data and retries failed jobs up to three times. The template remains if generation fails. Chat uses a local profanity filter when the AI provider is unavailable or unconfigured.
+
+### AI commentary and match Q&A
+
+Create a key in the [Groq console](https://console.groq.com/keys). Set it in
+the backend environment before starting Spring Boot.
+
+```powershell
+$env:GROQ_API_KEY = "your-groq-key"
+cd krikBuzz-backend
+.\mvnw.cmd spring-boot:run
+```
+
+For IntelliJ, set `GROQ_API_KEY` in the backend run configuration's environment
+variables and restart it. Keep the key out of the frontend configuration.
+The default model is `openai/gpt-oss-20b`. A `GROQ_MODEL` override must support
+the reasoning settings used by the backend.
+
+The commentary worker generates up to three AI lines per over, on the second,
+fourth and sixth legal deliveries. Extras and other deliveries retain their
+score-based templates. Incomplete overs may have fewer AI lines. Generated
+lines are saved for live display and replay while scoring continues. Each
+selected delivery makes at most one Groq attempt. If generation fails or no
+key is configured, the template remains.
+
+Open **Match centre → Ask AI** to ask independent questions about the selected
+match. The UI explains the match-only scope. Answers use match metadata, playing
+XIs, recorded innings statistics and the latest 12 deliveries. Unrelated questions
+and questions without enough recorded data receive a scope or availability
+response. The answer displays the sequence used when available. Questions and
+answers are kept in the current UI session.
+
+For API access, send `POST /api/matches/{id}/questions` with
+`{"question":"Who has scored the most runs?"}`. Questions are limited to
+300 characters. The response contains `status`, `answer` and
+`throughSequence`. Status is `answered`, `out_of_scope` or `unavailable`.
+Q&A returns HTTP 503 when Groq is unconfigured, busy or unavailable.
+
+Each match shares five AI question attempts per innings and over across all
+viewers. The allowance resets when play moves to the next over. Attempts sent
+to Groq count even if the provider fails. Once the allowance is exhausted,
+the endpoint returns HTTP 429 and the UI disables submission until the next
+over. Groq's own rate limits still apply to commentary and Q&A together.
 
 Redis live notifications and leaderboard caching are independently configurable. PostgreSQL holds the authoritative records. For multiple instances, use the same database and Redis server, and enable the simulator on only one instance. See [Redis setup](krikBuzz-backend/docs/redis-pubsub.md).
 
@@ -112,6 +170,43 @@ npm run build
 
 Backend tests use H2 and disable scheduled simulation. The Redis leaderboard integration test requires `REDIS_TEST_PORT` to point to a running Redis instance. The 50-client latency target and 100,000-fan capacity require load testing.
 
-## Current scope
+## Requirements checklist
 
-Live scores, replay, scheduling, roster management, predictions, leaderboard, chat and commentary are implemented. The requested `/ws` and `/api/health` contract paths, grounded Ask the match, innings summaries, wicket push notifications, offline PWA and voice questions remain outstanding. Chat currently uses a five-message per-over limit and client polling.
+Status reflects the current implementation. **Done** means implemented. **Partial** means some required behavior or verification remains. **Pending** means the feature is not implemented. See [requirements.md](requirements.md) for the original brief.
+
+### Mandatory
+
+| ID | Requirement | Status | Notes |
+| --- | --- | --- | --- |
+| M1 | Signup, login and fan/admin roles | Done | Account endpoints and server-side roles are implemented. |
+| M2 | Sequenced deliveries and ball-accurate scoreboard | Done | Deliveries, legal-ball overs, wickets and run rate are persisted. |
+| M3 | WebSocket fan-out within one second and ordered reconnect replay | Done | `/ws` is mapped by the Vite proxy. A 50-client local WebSocket integration test verifies latency and ordered replay. Production requires the equivalent gateway mapping. |
+| M4 | Over predictions, locking, scoring and leaderboard | Done | One pick per window. Exact buckets earn 10 points and adjacent buckets earn 3. |
+| M5 | Realtime chat, five messages per 10 seconds and AI moderation | Partial | Moderation and published chat are implemented. The limit is five submissions per over, and the client polls for messages. |
+| M6 | Grounded AI ball commentary and Ask the match | Done | Groq commentary and match-specific Q&A use stored match data when configured. |
+| M7 | Responsive UI with loading, empty, error and accessibility states | Done | React provides the match centre and interface states. Broader accessibility testing remains useful. |
+
+### Good to have and bonus
+
+| ID | Requirement | Status | Notes |
+| --- | --- | --- | --- |
+| G1 | Redis pub/sub across two instances | Done | Optional live notifications and database recovery are implemented. See the [two-instance setup](krikBuzz-backend/docs/redis-pubsub.md) for verification. |
+| G2 | AI innings summary with three highlights | Pending | No innings summary generator is implemented. |
+| Bonus | Wicket push notifications | Pending | Push notifications are not implemented. |
+| Bonus | Offline scorecard PWA | Pending | Offline support is not implemented. |
+| Bonus | Voice Ask the match | Pending | Voice input is not implemented. |
+
+### Evaluation checklist
+
+| Area | What to verify | Points |
+| --- | --- | --- |
+| Auth and roles | Signup, login and server-side roles | 10 |
+| Live feed and data model | Sequenced balls, replay and score accuracy | 12 |
+| Realtime | 50 clients receive each ball within one second and reconnect in order | 20 |
+| Predictions and leaderboard | Window locking, scoring and duplicate prevention | 15 |
+| Fan chat | Rate limiting and AI moderation | 10 |
+| AI features | Grounded commentary and answers | 18 |
+| Engineering | Tests, documentation, commits and UX | 15 |
+| Bonus | Working bonus features | +30 |
+
+The requested `/api/health` route remains outstanding. Actuator health is available at `/api/actuator/health`.

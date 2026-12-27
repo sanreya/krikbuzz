@@ -48,11 +48,19 @@ public class CommentaryWorker {
         this.model = model;
     }
 
+    // Spread three AI lines across the legal deliveries of each over.
+    static boolean selected(Ball ball) {
+        if (!ball.legal() || ball.legalBalls() <= 0) return false;
+        int position = ball.legalBalls() % 6;
+        return position == 2 || position == 4 || position == 0;
+    }
+
     // Called in the same transaction as the ball insert.
-    public void enqueue(long seq) {
+    public void enqueue(Ball ball) {
+        if (!selected(ball)) return;
         if (!key.isEmpty()) jdbc.update(
                 "INSERT INTO commentary_jobs (seq,state,attempts,available_at) VALUES (?,'WAIT',0,?)",
-                seq, System.currentTimeMillis());
+                ball.seq(), System.currentTimeMillis());
     }
 
     @Scheduled(fixedDelay = 500)
@@ -69,19 +77,24 @@ public class CommentaryWorker {
 
     void processOne() {
         long now = System.currentTimeMillis();
-        // Expired leases after a crash can be reclaimed. Failed jobs retain their template line.
-        jdbc.update("UPDATE commentary_jobs SET state='FAILED' WHERE state='RUNNING' AND available_at <= ? AND attempts >= 3", now);
+        // Do not retry paid requests. Failed jobs retain their template line.
+        jdbc.update("UPDATE commentary_jobs SET state='FAILED' WHERE state IN ('WAIT','RUNNING') AND available_at <= ? AND attempts >= 1", now);
         List<Long> candidates = jdbc.queryForList(
-                "SELECT seq FROM commentary_jobs WHERE state IN ('WAIT','RUNNING') AND available_at <= ? AND attempts < 3 ORDER BY seq FETCH FIRST 1 ROW ONLY",
+                "SELECT seq FROM commentary_jobs WHERE state = 'WAIT' AND available_at <= ? AND attempts < 1 ORDER BY seq FETCH FIRST 1 ROW ONLY",
                 Long.class, now);
         if (candidates.isEmpty()) return;
         long seq = candidates.getFirst();
         int claimed = jdbc.update(
-                "UPDATE commentary_jobs SET state='RUNNING', attempts=attempts+1, available_at=? WHERE seq=? AND state IN ('WAIT','RUNNING') AND available_at <= ? AND attempts < 3",
+                "UPDATE commentary_jobs SET state='RUNNING', attempts=attempts+1, available_at=? WHERE seq=? AND state='WAIT' AND available_at <= ? AND attempts < 1",
                 now + 60000, seq, now);
         if (claimed == 0) return;
         try {
             Ball ball = store.bySequence(seq).orElseThrow();
+            // Discard unselected jobs left over from the previous per-ball policy.
+            if (!selected(ball)) {
+                jdbc.update("UPDATE commentary_jobs SET state='SKIPPED' WHERE seq=?", seq);
+                return;
+            }
             String line = generate(ball);
             transactions.executeWithoutResult(status -> {
                 jdbc.update("UPDATE live_ball SET commentary=? WHERE seq=?", line, seq);
@@ -90,8 +103,7 @@ public class CommentaryWorker {
                 jdbc.update("UPDATE commentary_jobs SET state='DONE' WHERE seq=?", seq);
             });
         } catch (Exception e) {
-            jdbc.update("UPDATE commentary_jobs SET state=CASE WHEN attempts >= 3 THEN 'FAILED' ELSE 'WAIT' END, available_at=? WHERE seq=?",
-                    System.currentTimeMillis() + 60000, seq);
+            jdbc.update("UPDATE commentary_jobs SET state='FAILED' WHERE seq=?", seq);
             return;
         }
         store.bySequence(seq).ifPresent(hub::commentaryUpdated);

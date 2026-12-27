@@ -44,3 +44,11 @@ CREATE TABLE IF NOT EXISTS commentary_jobs (
     available_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_commentary_jobs_ready ON commentary_jobs(state, available_at);
+
+CREATE TABLE IF NOT EXISTS match_question_quota (
+    match_id VARCHAR(50) NOT NULL,
+    innings INTEGER NOT NULL,
+    over_no INTEGER NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (match_id, innings, over_no)
+);

@@ -121,15 +121,21 @@ class LiveMatchIntegrationTest {
         assertEquals(2, matches.after(first.matchId(), 0).size());
     }
 
-    @Test void generatedCommentaryIsSavedAndPushedOnce() {
+    private Ball selectedBall() {
         Ball ball = matches.generate();
+        jdbc.update("UPDATE live_ball SET legal=true, legal_balls=2 WHERE seq=?", ball.seq());
+        return store.bySequence(ball.seq()).orElseThrow();
+    }
+
+    @Test void generatedCommentaryIsSavedAndPushedOnce() {
+        Ball ball = selectedBall();
         LiveHub notifications = mock(LiveHub.class);
         CommentaryWorker worker = new CommentaryWorker(jdbc, transactions, store, notifications, redis, json,
                 "test-key", "test-model") {
             @Override String generate(Ball delivery) { return "A crisp delivery from the bowler."; }
         };
         try {
-            worker.enqueue(ball.seq());
+            worker.enqueue(ball);
             worker.processOne();
             worker.processOne();
             Ball saved = store.bySequence(ball.seq()).orElseThrow();
@@ -141,17 +147,18 @@ class LiveMatchIntegrationTest {
         }
     }
 
-    @Test void failedCommentaryKeepsTheTemplateAndSchedulesARetry() {
-        Ball ball = matches.generate();
+    @Test void failedCommentaryKeepsTheTemplateWithoutRetrying() {
+        Ball ball = selectedBall();
         CommentaryWorker worker = new CommentaryWorker(jdbc, transactions, store, mock(LiveHub.class), redis, json,
                 "test-key", "test-model") {
             @Override String generate(Ball delivery) { throw new IllegalStateException(); }
         };
         try {
-            worker.enqueue(ball.seq());
+            worker.enqueue(ball);
+            worker.processOne();
             worker.processOne();
             assertEquals(ball.commentary(), store.bySequence(ball.seq()).orElseThrow().commentary());
-            assertEquals("WAIT", jdbc.queryForObject("SELECT state FROM commentary_jobs WHERE seq=?", String.class, ball.seq()));
+            assertEquals("FAILED", jdbc.queryForObject("SELECT state FROM commentary_jobs WHERE seq=?", String.class, ball.seq()));
             assertEquals(1, jdbc.queryForObject("SELECT attempts FROM commentary_jobs WHERE seq=?", Integer.class, ball.seq()));
         } finally {
             jdbc.update("DELETE FROM commentary_jobs WHERE seq=?", ball.seq());
