@@ -80,7 +80,7 @@ All paths below include the backend's `/api` context path.
 | GET | `/api/matches/{id}/balls?since=12` | Read balls after the given sequence |
 | POST | `/api/matches/{id}/ask`, `/api/matches/{id}/questions` | Ask AI a question about this match |
 | GET | `/api/matches/{id}/questions/quota` | Read the shared allowance for the current over |
-| WS | `/ws?matchId={id}&since={seq}` | Replay and live ball messages through the frontend proxy |
+| WS | `/ws?matchId={id}&since={seq}` | Development proxy for replay and live ball messages |
 | WS | `/api/matches/demo/live-socket?matchId={id}&since={seq}` | Direct backend socket |
 | POST | `/api/matches/schedule` | Schedule a match |
 | POST | `/api/matches/{id}/simulate` | Request a simulation tick for a scheduled match |
@@ -97,10 +97,10 @@ A chat submission accepts `{"text":"Great over!"}` or `{"content":"Great over!"}
 Save the `matchId` and `seq` of each processed ball for reconnects. The socket sends missed balls in order before live updates. HTTP replay also accepts `sinceMatchId` when using the `demo` alias. See [reconnect and replay](krikBuzz-backend/docs/reconnect-replay.md) for protocol background.
 
 The Vite development server maps `/ws` to the backend's
-`/api/matches/demo/live-socket`, preserving query parameters. In production,
-configure your application gateway to forward `/ws` to that backend path with
-WebSocket upgrades. Direct backend clients can use the backend path above.
-`VITE_WS_BASE_URL` overrides the socket origin and optional path prefix.
+`/api/matches/demo/live-socket`, preserving query parameters. Production uses
+the backend path directly. `VITE_WS_BASE_URL` can override the socket origin
+and API prefix, for example `wss://your-backend.example/api`. Rebuild the
+frontend after changing Vite environment variables.
 
 The `LiveSocketFanoutTest` opens 50 real WebSocket connections, checks delivery
 within one second, and checks replay before subsequent live delivery. Run it

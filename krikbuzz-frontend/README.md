@@ -33,4 +33,4 @@ The production build generates a versioned service worker and precaches the app 
 
 To try it locally, run `npm run build` and `npm run preview`, open a match with the backend available, then switch the browser offline and reload **Saved scorecards**. The first online visit must finish installing the service worker.
 
-The live socket uses `/ws` and resumes with the latest match ID and delivery sequence. Vite proxies it to the backend's `/api/matches/demo/live-socket` route. Production gateways need the same mapping. `VITE_WS_BASE_URL` can override the socket origin and path prefix.
+The live socket resumes with the latest match ID and delivery sequence. In development, Vite proxies `/ws` to the backend's `/api/matches/demo/live-socket` route. Production uses the backend route directly. `VITE_WS_BASE_URL` can override the socket origin and optional API prefix, for example `wss://your-backend.example/api`.

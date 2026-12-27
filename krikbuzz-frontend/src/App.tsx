@@ -330,11 +330,14 @@ function LiveMatchPage() {
       const apiBase = new URL(apiBaseUrl, window.location.href)
       const protocol = apiBase.protocol === 'https:' ? 'wss:' : 'ws:'
       const socketBase = (import.meta.env.VITE_WS_BASE_URL as string | undefined)?.replace(/\/$/, '')
-        || `${protocol}//${apiBase.host}${apiBase.pathname.replace(/\/$/, '').replace(/\/api$/, '')}`
+        || `${protocol}//${apiBase.host}${apiBase.pathname.replace(/\/$/, '')}`
+      const socketPath = import.meta.env.DEV && !import.meta.env.VITE_WS_BASE_URL
+        ? `${protocol}//${apiBase.host}/ws`
+        : `${socketBase}${socketBase.endsWith('/api') ? '' : '/api'}/matches/demo/live-socket`
       const saved = readCursor()
       const cursorId = saved?.matchId === activeIdRef.current ? saved.matchId : activeIdRef.current
       const cursorSeq = saved?.matchId === cursorId ? Math.max(seqRef.current, saved.seq) : seqRef.current
-      const socket = new WebSocket(`${socketBase}/ws?matchId=${encodeURIComponent(cursorId)}&since=${cursorSeq}`)
+      const socket = new WebSocket(`${socketPath}?matchId=${encodeURIComponent(cursorId)}&since=${cursorSeq}`)
       const updatedDuringRefresh = new Set<number>()
       socketRef.current = socket
       socket.onopen = () => {
