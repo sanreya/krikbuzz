@@ -1,5 +1,6 @@
 package com.AccioJob.krikBuzz.chat;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.AccioJob.krikBuzz.Auth.CustomUserDetails;
 import com.AccioJob.krikBuzz.Repository.MatchRepository;
 import jakarta.validation.Valid;
@@ -29,7 +30,7 @@ public class FanChatController {
         this.moderator = moderator;
     }
 
-    public record SendMessage(@NotBlank @Size(max = 500) String content) {}
+    public record SendMessage(@JsonAlias("text") @NotBlank @Size(max = 500) String content) {}
     public record Message(Long id, Long userId, String name, String content, Instant createdAt) {
         static Message from(FanChatPublication publication) {
             var m = publication.getMessage();

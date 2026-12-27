@@ -9,5 +9,6 @@ public interface MatchRepository extends JpaRepository<Match, String> {
     List<Match> findByStatusInAndStartTimeLessThanEqualAndEndTimeGreaterThanOrderByStartTimeAsc(
             List<MatchStatus> statuses, Instant now, Instant nowAgain);
     List<Match> findByStatusInAndEndTimeLessThanEqual(List<MatchStatus> statuses, Instant now);
+    List<Match> findByStatusInAndEndTimeGreaterThanOrderByStartTimeAsc(List<MatchStatus> statuses, Instant now);
     List<Match> findAllByOrderByStartTimeAsc();
 }

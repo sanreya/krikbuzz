@@ -16,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @RequiredArgsConstructor
 public class MatchScheduleService {
+    private static final Duration MATCH_WINDOW = Duration.ofHours(4);
     private final MatchRepository matches;
     private final TeamRepository teams;
     private final TeamPlayerRepository memberships;
@@ -23,6 +24,7 @@ public class MatchScheduleService {
     private final TossService toss;
     private final InningsService innings;
     private final TransactionTemplate transactions;
+    private final MatchSetupService automaticSetup;
 
     public record Side(Long teamId, List<Long> playerIds, Long captainId) {}
     public record Request(Instant startTime, String venue, Side home, Side away) {}
@@ -34,7 +36,7 @@ public class MatchScheduleService {
             Instant start = request.startTime();
             if (start == null || !start.isAfter(Instant.now()))
                 throw new MatchSetupException("Choose a future start time.");
-            Instant end = start.plus(Duration.ofHours(4));
+            Instant end = start.plus(MATCH_WINDOW);
             if (matches.existsByStatusInAndStartTimeLessThanAndEndTimeGreaterThan(
                     List.of(MatchStatus.UPCOMING, MatchStatus.LIVE, MatchStatus.COMPLETED), end, start))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "That four-hour slot overlaps another match.");
@@ -49,6 +51,33 @@ public class MatchScheduleService {
             match = toss.toss(match);
             innings.initializeFirst(match);
             return new Booking(match.getId(), match.getMatchName(), match.getStatus(), start, end);
+        });
+    }
+
+    // Keep one match running or booked, leaving admin bookings in place.
+    public synchronized void scheduleAutomatically() {
+        transactions.executeWithoutResult(status -> {
+            Instant now = Instant.now();
+            List<MatchStatus> active = List.of(MatchStatus.UPCOMING, MatchStatus.LIVE, MatchStatus.COMPLETED);
+            List<Match> booked = matches.findByStatusInAndEndTimeGreaterThanOrderByStartTimeAsc(active, now).stream()
+                    .filter(m -> m.getStartTime() != null)
+                    .toList();
+            Instant start = now.plusSeconds(1);
+            for (Match match : booked) {
+                if (!match.getStartTime().isAfter(now)) {
+                    if (match.getEndTime().isAfter(now.plusSeconds(60))) return;
+                    if (match.getEndTime().isAfter(start)) start = match.getEndTime();
+                }
+            }
+            Instant end = start.plus(MATCH_WINDOW);
+            for (Match match : booked) {
+                if (match.getStartTime().isBefore(end) && match.getEndTime().isAfter(start)) return;
+            }
+            Match match = setup.create(automaticSetup.prepare());
+            match.setStartTime(start);
+            match.setEndTime(end);
+            match = toss.toss(match);
+            innings.initializeFirst(match);
         });
     }
 

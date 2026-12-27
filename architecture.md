@@ -110,7 +110,8 @@ Each ball immediately receives a template line. When `GROQ_API_KEY` is set, the 
 | Predictions | `GET /matches/{id}/predictions`, `POST /matches/{id}/predictions`, `GET /matches/{id}/leaderboard` |
 | Chat | `GET /matches/{id}/chat`, `POST /matches/{id}/chat` |
 | Roster management | `/admin/teams`, `/admin/players`, `/admin/teams/{id}/squad` |
-| Health | `/actuator/health` |
+| Match questions | `POST /matches/{id}/ask`, `POST /matches/{id}/questions` |
+| Health | `/health`, `/actuator/health` |
 
 ## Operations and limits
 
@@ -118,4 +119,4 @@ The frontend development server proxies API and socket traffic to the backend. S
 
 The current design uses a single simulation writer. Replay reads all matching balls in one query, and each client has its own outbound queue and sender. Large reconnect bursts, slow consumers and repeated log reads are potential bottlenecks. The 50-client one-second delivery target and 100,000-fan capacity remain unverified. Load testing should measure end-to-end latency, queue depth, replay duration and database load.
 
-Grounded Ask the match, innings summaries, wicket push notifications, offline scorecards and voice questions remain outside the implemented scope. The brief's `/ws` and `/api/health` paths are not the current routes.
+Match questions use stored match context. The frontend development proxy maps `/ws` to the backend socket route. Wicket push notifications and voice questions remain outside the implemented scope.

@@ -8,6 +8,8 @@ A cricket match centre with a Spring Boot backend and a responsive React client.
 - `krikbuzz-frontend/` — React, TypeScript and Vite.
 - [Architecture](architecture.md) — component boundaries, data flow and operational limits.
 - `requirements.md` — original project brief and evaluation checklist.
+- [AI usage log](AI_USAGE.md) — recorded AI assistance.
+- [Data model](krikBuzz-backend/docs/data-model.md) — entity relationships and schema reference.
 
 ## Run locally
 
@@ -36,6 +38,8 @@ npm run dev
 ```
 
 Open the URL printed by Vite. Its development proxy forwards `/api` requests and WebSocket traffic to port 8080. The frontend's `.env.example` lists the API and WebSocket base URL overrides.
+
+The backend's `krikBuzz-backend/.env.example` lists local environment settings. Set these variables in your shell or IDE before starting Spring Boot. Spring Boot does not automatically load this file.
 
 ## Offline scorecard PWA
 
@@ -70,11 +74,11 @@ All paths below include the backend's `/api` context path.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/actuator/health` | Application health |
+| GET | `/api/health`, `/api/actuator/health` | Application health |
 | POST | `/api/auth/signup`, `/api/auth/login` | Create an account or sign in |
 | GET | `/api/matches`, `/api/matches/{id}` | List matches or read match state |
 | GET | `/api/matches/{id}/balls?since=12` | Read balls after the given sequence |
-| POST | `/api/matches/{id}/questions` | Ask AI a question about this match |
+| POST | `/api/matches/{id}/ask`, `/api/matches/{id}/questions` | Ask AI a question about this match |
 | GET | `/api/matches/{id}/questions/quota` | Read the shared allowance for the current over |
 | WS | `/ws?matchId={id}&since={seq}` | Replay and live ball messages through the frontend proxy |
 | WS | `/api/matches/demo/live-socket?matchId={id}&since={seq}` | Direct backend socket |
@@ -88,7 +92,7 @@ All paths below include the backend's `/api` context path.
 
 A prediction body can be `{"innings":1,"over":1,"bucket":"6-10"}`. Buckets are `0-5`, `6-10` and `11+`. Exact picks earn 10 points and adjacent picks earn 3. The leaderboard ranks exact guesses, breaking ties by combined response time and then user ID.
 
-A chat submission uses `{"content":"Great over!"}`. Approved messages are published. Blocked messages return HTTP 422. The limit is five submissions per match over. The client polls published messages every 1.5 seconds while chat is open.
+A chat submission accepts `{"text":"Great over!"}` or `{"content":"Great over!"}`. Approved messages are published. Blocked messages return HTTP 422. The limit is five submissions per match over. The client polls published messages every 1.5 seconds while chat is open.
 
 Save the `matchId` and `seq` of each processed ball for reconnects. The socket sends missed balls in order before live updates. HTTP replay also accepts `sinceMatchId` when using the `demo` alias. See [reconnect and replay](krikBuzz-backend/docs/reconnect-replay.md) for protocol background.
 
@@ -156,7 +160,7 @@ and questions without enough recorded data receive a scope or availability
 response. The answer displays the sequence used when available. Questions and
 answers are kept in the current UI session.
 
-For API access, send `POST /api/matches/{id}/questions` with
+For API access, send `POST /api/matches/{id}/ask` or `POST /api/matches/{id}/questions` with
 `{"question":"Who has scored the most runs?"}`. Questions are limited to
 300 characters. The response contains `status`, `answer` and
 `throughSequence`. Status is `answered`, `out_of_scope` or `unavailable`.
@@ -229,8 +233,6 @@ Status reflects the current implementation. **Done** means implemented. **Partia
 | AI features | Grounded commentary and answers | 18 |
 | Engineering | Tests, documentation, commits and UX | 15 |
 | Bonus | Working bonus features | +30 |
-
-The requested `/api/health` route remains outstanding. Actuator health is available at `/api/actuator/health`.
 
 ## Database migrations and administrator accounts
 
