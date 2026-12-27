@@ -5,6 +5,11 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.WebSocketSession;
 import com.AccioJob.krikBuzz.Repository.MatchRepository;
+import com.AccioJob.krikBuzz.prediction.PredictionService;
+import com.AccioJob.krikBuzz.Enum.MatchStatus;
+import java.time.Instant;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -18,9 +23,12 @@ public class LiveMatchService {
     private final ObjectProvider<RedisBallPublisher> redis;
     private final MatchRepository matchRepository;
     private final PresetMatchEngine engine;
+    private final PredictionService predictions;
+    private final CommentaryWorker commentary;
     public LiveMatchService(LiveBallStore store, BallGenerator generator, LiveHub hub,
                             TransactionTemplate transactions, ObjectProvider<RedisBallPublisher> redis,
-                            MatchRepository matchRepository, PresetMatchEngine engine) {
+                            MatchRepository matchRepository, PresetMatchEngine engine, PredictionService predictions,
+                            CommentaryWorker commentary) {
         this.store = store;
         this.generator = generator;
         this.hub = hub;
@@ -28,6 +36,8 @@ public class LiveMatchService {
         this.redis = redis;
         this.matchRepository = matchRepository;
         this.engine = engine;
+        this.predictions = predictions;
+        this.commentary = commentary;
     }
     // Serialize generation and subscription so replay always precedes live messages.
     public synchronized Ball generate() {
@@ -35,11 +45,28 @@ public class LiveMatchService {
     }
     public synchronized Ball generateForMatch(String requestedMatch) {
         Ball next = transactions.execute(status -> {
+            Instant now = Instant.now();
+            var expired = matchRepository.findByStatusInAndEndTimeLessThanEqual(
+                    List.of(MatchStatus.UPCOMING, MatchStatus.LIVE), now);
+            expired.forEach(m -> m.setStatus(MatchStatus.COMPLETED));
+            matchRepository.saveAll(expired);
+            var due = matchRepository.findByStatusInAndStartTimeLessThanEqualAndEndTimeGreaterThanOrderByStartTimeAsc(
+                    List.of(MatchStatus.UPCOMING, MatchStatus.LIVE), now, now);
+            if (requestedMatch != null && due.stream().noneMatch(m -> m.getId().equals(requestedMatch)))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Match is outside its scheduled window");
+            if (due.isEmpty()) return null;
+            String target = requestedMatch == null ? due.get(0).getId() : requestedMatch;
+            predictions.lockMatch(target);
             Ball previous = store.last().orElse(null);
-            Ball ball = engine.advance(previous, requestedMatch);
+            Ball matchPrevious = store.last(target).orElse(null);
+            if (!predictions.mayGenerate(target, matchPrevious, now)) return null;
+            Ball ball = engine.advance(previous, target);
             store.insert(ball);
+            commentary.enqueue(ball.seq());
+            predictions.settle(ball);
             return ball;
         });
+        if (next == null) return null;
         RedisBallPublisher publisher = redis.getIfAvailable();
         if (publisher == null) {
             hub.broadcast(next);
@@ -61,14 +88,17 @@ public class LiveMatchService {
     }
     public synchronized void subscribe(WebSocketSession session, String savedMatchId, long since) {
         String current = store.last().map(Ball::matchId).orElse("demo");
-        boolean changed = savedMatchId != null && !savedMatchId.equals(current);
-        long cursor = changed ? 0 : since;
-        List<Ball> missed = store.after(current, cursor);
-        hub.add(session, current, cursor);
-        if (changed) hub.matchChanged(session, current);
+        String target = savedMatchId != null && matchRepository.existsById(savedMatchId) ? savedMatchId : current;
+        long cursor = target.equals(savedMatchId) ? since : 0;
+        List<Ball> missed = store.after(target, cursor);
+        hub.add(session, target, cursor);
+        if (savedMatchId != null && !savedMatchId.equals(target)) hub.matchChanged(session, target);
         missed.forEach(ball -> hub.send(session, ball));
     }
     public List<Ball> after(long since) { return store.after(since); }
+    public synchronized void commentaryUpdated(long seq) {
+        store.bySequence(seq).ifPresent(hub::commentaryUpdated);
+    }
     public List<Ball> after(String matchId, long since) { return store.after(matchId, since); }
     public String currentMatchId() { return store.last().map(Ball::matchId).orElse("demo"); }
     public boolean hasStream(String id) { return store.last(id).isPresent(); }

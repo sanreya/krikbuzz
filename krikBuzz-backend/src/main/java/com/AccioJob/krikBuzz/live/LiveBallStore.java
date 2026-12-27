@@ -33,6 +33,9 @@ public class LiveBallStore {
         return jdbc.query("SELECT * FROM live_ball ORDER BY seq DESC FETCH FIRST 1 ROW ONLY", MAPPER)
                 .stream().findFirst();
     }
+    public Optional<Ball> bySequence(long seq) {
+        return jdbc.query("SELECT * FROM live_ball WHERE seq = ?", MAPPER, seq).stream().findFirst();
+    }
     public void insert(Ball b) {
         jdbc.update("INSERT INTO live_ball (seq,innings,over_no,delivery,legal,runs,wicket,batter,bowler,total,wickets,legal_balls,commentary,created_at,next_striker,next_partner,match_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 b.seq(), b.innings(), b.over(), b.delivery(), b.legal(), b.runs(), b.wicket(),

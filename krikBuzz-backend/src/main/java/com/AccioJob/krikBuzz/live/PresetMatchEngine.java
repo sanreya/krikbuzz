@@ -29,27 +29,16 @@ public class PresetMatchEngine {
     }
 
     public Ball advance(Ball previous, String requested) {
-        String id;
-        Ball prior = previous;
-        if (requested != null && !"demo".equals(requested) &&
-                (previous == null || !requested.equals(previous.matchId()))) {
-            Match selected = matches.findById(requested).orElseThrow(() ->
-                    new ResponseStatusException(HttpStatus.NOT_FOUND, "Match not found"));
-            if (selected.getStatus() == MatchStatus.COMPLETED)
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Match has ended");
-            if (jdbc.queryForObject("SELECT COUNT(*) FROM balls WHERE match_id = ?", Long.class, requested) > 0)
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Match has already started");
-            id = requested;
-            prior = null;
-        } else if (previous == null || !matches.existsById(previous.matchId()) ||
-                (previous.innings() >= 2 && finished(previous))) {
-            id = setup.simulate().id();
-            prior = null;
-        } else {
-            id = previous.matchId();
-        }
+        if (requested == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "No scheduled match");
+        String id = requested;
+        Ball prior = previous != null && id.equals(previous.matchId()) ? previous : null;
         Match match = matches.findById(id).orElseThrow();
-        if (match.getStatus() == MatchStatus.COMPLETED)
+        Instant nowTime = Instant.now();
+        if (match.getStartTime() == null || match.getEndTime() == null ||
+                nowTime.isBefore(match.getStartTime()) || !nowTime.isBefore(match.getEndTime()) ||
+                match.getStatus() == MatchStatus.COMPLETED || match.getStatus() == MatchStatus.ABANDONED)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Match is outside its scheduled window");
+        if (prior != null && prior.innings() >= 2 && finished(prior))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Match has ended");
         Innings first = innings.findByMatchIdAndInningsNumber(id, 1).orElseThrow();
         int number = prior == null ? 1 : prior.innings() + (finished(prior) ? 1 : 0);
@@ -91,7 +80,6 @@ public class PresetMatchEngine {
         match.setStatus(number == 2 && finished(ball) ? MatchStatus.COMPLETED : MatchStatus.LIVE);
         match.setCurrentInningsNumber(number);
         if (match.getStartTime() == null) match.setStartTime(now);
-        if (match.getStatus() == MatchStatus.COMPLETED) match.setEndTime(now);
         matches.save(match);
         jdbc.update("INSERT INTO balls (match_id,innings_id,over_id,sequence_number,delivery_number,batter_id,non_striker_id,bowler_id,batter_runs,extra_runs,total_runs,extras_type,is_legal_delivery,is_wicket,wicket_type,dismissed_player_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 id, in.getId(), over.getId(), ball.seq(), ball.delivery(), batter.getId(), nonStriker.getId(),

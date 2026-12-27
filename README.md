@@ -1,44 +1,24 @@
 # Krikbuzz Live
 
-Spring Boot cricket match centre. The demo generator runs automatically while the server is running.
+A cricket match centre with a Spring Boot backend and a responsive React client. It supports scheduled simulated matches, live scores and commentary, over predictions, leaderboards, and moderated fan chat.
+
+## Project layout
+
+- `krikBuzz-backend/` — Java 25, Spring Boot, PostgreSQL, WebSockets and optional Redis.
+- `krikbuzz-frontend/` — React, TypeScript and Vite.
+- `architecture.md` — component boundaries, data flow and operational limits.
+- `requirements.md` — original project brief and evaluation checklist.
 
 ## Run locally
 
-Install JDK 21 or newer, then run from the project directory in PowerShell.
+Install JDK 25, PostgreSQL and Node.js compatible with the frontend's Vite version. Create a PostgreSQL database named `krikbuzz`. From the repository root, start the backend in PowerShell.
 
 ```powershell
+cd krikBuzz-backend
 .\mvnw.cmd spring-boot:run
 ```
 
-Start PostgreSQL and create a database named `krikbuzz` if it does not already exist. The application connects to `localhost:5432/krikbuzz` by default. Schema initialization runs on startup.
-
-## Match generation
-
-The live match starts automatically and generates a delivery every 3 seconds. Each match has two innings, ending each innings at 120 legal balls or 10 wickets. A new match is selected automatically afterward. Wides add one run and do not count toward the over. Strike changes on odd runs and at over boundaries. Sequence numbers continue across matches and restarts.
-
-- `GET http://localhost:8080/api/matches` lists the demo match.
-- `GET http://localhost:8080/api/matches/demo` returns the current score and run rate.
-- `GET http://localhost:8080/api/matches/demo/balls?since=12` returns deliveries with sequence numbers greater than 12 in ascending order.
-- Connect to `ws://localhost:8080/api/matches/demo/live-socket?matchId=demo&since=12` for replay followed by live messages. Save the received `matchId` and `seq` on each ball and pass them on reconnect. See [reconnect and match changes](docs/reconnect-replay.md).
-- `POST /api/matches/demo/simulate` generates one delivery immediately and requires an admin bearer token.
-
-The generator selects teams and players from the PostgreSQL catalogue. At startup, teams without roster links receive links to existing players. National teams use matching player countries. Franchise teams receive deterministic, role-balanced demo rosters prioritized by country because the catalogue has no franchise affiliations. Existing links are preserved.
-
-Each delivery is saved with player IDs in `balls`. Match setup, innings, overs, scorecards and commentary are also persisted. The `live_ball` table holds the replay log. Commentary currently uses score-based templates and requires no LLM key.
-
-## Optional configuration
-
-Environment variables can be set before starting the server.
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `PORT` | `8080` | HTTP port |
-| `SIMULATION_ENABLED` | `true` | Enable the automatic generator |
-| `DATABASE_URL` | `jdbc:postgresql://localhost:5432/krikbuzz` | JDBC connection URL |
-| `DATABASE_USER` | `postgres` | Database username |
-| `DATABASE_PASSWORD` | `root` | Database password |
-
-If your PostgreSQL credentials or connection differ, override the defaults before starting.
+The backend defaults to port 8080 and connects to `localhost:5432/krikbuzz`. Override the connection before starting if needed.
 
 ```powershell
 $env:DATABASE_URL = "jdbc:postgresql://localhost:5432/krikbuzz"
@@ -47,72 +27,91 @@ $env:DATABASE_PASSWORD = "your_database_password"
 .\mvnw.cmd spring-boot:run
 ```
 
-The application initializes its live tables and Hibernate-managed tables on startup. Use one generator instance per database. Optional Redis fan-out is described in [Redis pub/sub setup](docs/redis-pubsub.md).
+In another terminal, from the repository root, start the frontend.
 
-For a different interval, set `live.simulation.interval-ms` in `application.properties` or pass `--live.simulation.interval-ms=2000` as an application argument.
+```powershell
+cd krikbuzz-frontend
+npm install
+npm run dev
+```
 
-## Tests
+Open the URL printed by Vite. Its development proxy forwards `/api` requests and WebSocket traffic to port 8080. The frontend's `.env.example` lists the API and WebSocket base URL overrides.
+
+## Match workflow
+
+1. Sign in with an account that can administer teams and matches.
+2. Use **Squads** to select a playing XI and captain for each team. Each XI needs 11 distinct active team members, a wicketkeeper, and a bowler or all-rounder.
+3. Use **Schedule** to choose two teams, a future start time and a venue. A booking reserves a four-hour slot and cannot overlap another booking.
+4. The scheduler advances matches in their scheduled window. Before each over, a prediction window opens and play waits until it closes. Signed-in fans can submit one bucket prediction per over.
+5. Follow the live match centre for scores, ball commentary, predictions, leaderboard and fan chat.
+
+The startup roster initializer fills missing team membership links from existing player and team records. It preserves existing links. National teams use matching countries; franchise rosters are deterministic demo allocations. The initializer does not create the underlying team and player catalogue. Configure playing XIs before scheduling.
+
+The generator checks scheduled matches rather than creating a new fixture on every completion. Without a scheduled match in its time window, it produces no balls. The default scheduler tick is 3,750 ms and prediction windows default to 300 seconds.
+
+## API overview
+
+All paths below include the backend's `/api` context path.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/actuator/health` | Application health |
+| POST | `/api/auth/signup`, `/api/auth/login` | Create an account or sign in |
+| GET | `/api/matches`, `/api/matches/{id}` | List matches or read match state |
+| GET | `/api/matches/{id}/balls?since=12` | Read balls after the given sequence |
+| WS | `/api/matches/demo/live-socket?matchId={id}&since={seq}` | Replay and live ball messages |
+| POST | `/api/matches/schedule` | Schedule a match |
+| POST | `/api/matches/{id}/simulate` | Request a simulation tick for a scheduled match |
+| GET, POST | `/api/matches/{id}/predictions` | Read the window or submit a pick |
+| GET | `/api/matches/{id}/leaderboard` | Read prediction rankings |
+| GET, POST | `/api/matches/{id}/chat` | Read published messages or submit one |
+| GET, POST | `/api/admin/teams`, `/api/admin/players` | Manage team and player records |
+| GET, PUT | `/api/admin/teams/{id}/squad` | Read or save the playing XI and captain |
+
+A prediction body can be `{"innings":1,"over":1,"bucket":"6-10"}`. Buckets are `0-5`, `6-10` and `11+`. Exact picks earn 10 points and adjacent picks earn 3. The leaderboard ranks exact guesses, breaking ties by combined response time and then user ID.
+
+A chat submission uses `{"content":"Great over!"}`. Approved messages are published. Blocked messages return HTTP 422. The limit is five submissions per match over. The client polls published messages every 1.5 seconds while chat is open.
+
+Save the `matchId` and `seq` of each processed ball for reconnects. The socket sends missed balls in order before live updates. HTTP replay also accepts `sinceMatchId` when using the `demo` alias. See [reconnect and replay](krikBuzz-backend/docs/reconnect-replay.md) for protocol background.
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `8080` | Backend HTTP port |
+| `DATABASE_URL` | `jdbc:postgresql://localhost:5432/krikbuzz` | JDBC connection URL |
+| `DATABASE_USER` | `postgres` | Database user |
+| `DATABASE_PASSWORD` | `root` | Database password |
+| `SIMULATION_ENABLED` | `true` | Enable scheduled generation |
+| `LIVE_REDIS_ENABLED` | `false` | Enable Redis live notifications |
+| `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | Redis connection |
+| `LEADERBOARD_REDIS_ENABLED` | `true` | Enable Redis leaderboard cache |
+| `GROQ_API_KEY` | empty | Enable generated ball commentary |
+| `GROQ_MODEL` | `openai/gpt-oss-20b` | Commentary model |
+| `OPENAI_API_KEY` | empty | Enable AI chat moderation |
+| `CHAT_MODERATION_MODEL` | `gpt-4o-mini` | Chat moderation model |
+
+Spring properties `live.simulation.interval-ms` and `prediction.window-seconds` control the tick interval and prediction window. Pass them as application arguments, for example `--prediction.window-seconds=30`, for a shorter local demo.
+
+Commentary starts with a score-based template. With a Groq key, a background worker generates a factual line from stored ball data and retries failed jobs up to three times. The template remains if generation fails. Chat uses a local profanity filter when the AI provider is unavailable or unconfigured.
+
+Redis live notifications and leaderboard caching are independently configurable. PostgreSQL holds the authoritative records. For multiple instances, use the same database and Redis server, and enable the simulator on only one instance. See [Redis setup](krikBuzz-backend/docs/redis-pubsub.md).
+
+## Checks
+
+Run backend tests from `krikBuzz-backend` and frontend checks from `krikbuzz-frontend`.
 
 ```powershell
 .\mvnw.cmd test
 ```
 
-Tests use an in-memory H2 database with the scheduler disabled.
+```powershell
+npm run lint
+npm run build
+```
 
-## Backend architecture
+Backend tests use H2 and disable scheduled simulation. The Redis leaderboard integration test requires `REDIS_TEST_PORT` to point to a running Redis instance. The 50-client latency target and 100,000-fan capacity require load testing.
 
-The backend uses Java 21 and Spring Boot. Spring MVC serves the REST API, Spring Data JPA manages match setup and user entities, and JDBC stores the live delivery log in PostgreSQL. Spring WebSocket handles connected clients.
+## Current scope
 
-The simulator creates a delivery on a schedule. The service commits the delivery before notifying the WebSocket hub. The hub queues messages per client. The stored sequence is also the replay cursor. Clients should save both `matchId` and `seq` and reconnect with both values. See [reconnect and match changes](docs/reconnect-replay.md).
-
-### Redis pub/sub
-
-Redis is optional and disabled by default. With `LIVE_REDIS_ENABLED=true`, the generator publishes the committed sequence to `krikbuzz:live:demo`. Each application instance receives the notification, reads the PostgreSQL log in order and broadcasts to its local clients. A periodic refresh every three seconds recovers missed notifications. Redis does not retain the delivery history.
-
-Run one simulator and multiple WebSocket-serving instances against the same PostgreSQL and Redis services. The current sequence allocator assumes one writer. See [Redis setup and two-instance verification](docs/redis-pubsub.md) for commands.
-
-At larger scale, database replay and per-client queues are likely pressure points. Measure delivery latency, queue depth and database load before adding more instances. The 50-client latency target and 100,000-fan capacity have not been verified here.
-
-## API and contract status
-
-The application context path is `/api`. The live socket is currently registered at `/api/matches/demo/live-socket`, with `matchId` and `since` query parameters. The requested `/ws` route is still outstanding.
-
-| Requested contract | Status | Current implementation |
-| --- | --- | --- |
-| `GET /api/health` | Pending | Actuator health is available at `/api/actuator/health`. The exact route and response remain outstanding. |
-| Signup and login with bearer token | Done | `POST /api/auth/signup` and `POST /api/auth/login` return an auth response. |
-| Match list and ball replay | Done | `GET /api/matches` and `GET /api/matches/{id}/balls?since=12` are available. |
-| WebSocket at `/ws` | Partial | The live socket supports replay and ball messages at the path above. |
-| Prediction endpoint | Pending | No prediction endpoint yet. |
-| Leaderboard endpoint | Pending | No leaderboard endpoint yet. |
-| Chat endpoint | Pending | No chat endpoint yet. |
-| Ask endpoint | Pending | No Ask the match endpoint yet. |
-| Admin simulation endpoint | Done | `POST /api/matches/{id}/simulate` generates a delivery. |
-
-## Requirements checklist
-
-Status reflects the code currently in the repository. Done means the feature is implemented. Partial means some requested behavior or verification remains. Pending means no implementation was found.
-
-### Mandatory
-
-| ID | Requirement | Status | Notes |
-| --- | --- | --- | --- |
-| M1 | Signup, login and server-side fan/admin roles | Done | Auth endpoints and role support are present. |
-| M2 | Sequenced deliveries and ball-accurate scoreboard | Done | PostgreSQL stores deliveries. The score includes runs, wickets, legal-ball overs and run rate. |
-| M3 | Realtime fan-out within one second and ordered reconnect replay | Partial | Fan-out and ordered replay are implemented. The requested socket path is outstanding and the 50-client latency target remains unverified. |
-| M4 | Over predictions, locking, scoring and live leaderboard | Pending | Prediction storage, endpoints and scoring are outstanding. |
-| M5 | Realtime chat, rate limiting and AI moderation | Pending | Chat and moderation are outstanding. |
-| M6 | Grounded AI commentary and Ask the match | Partial | Each ball has deterministic commentary from its data. An LLM integration and grounded Q&A are outstanding. |
-| M7 | Responsive UI with loading, empty, error and accessibility states | Pending | No web client is present in this repository. |
-
-### Good to have and bonus
-
-| ID | Requirement | Status | Notes |
-| --- | --- | --- | --- |
-| G1 | Redis pub/sub across two instances | Done | Optional Redis fan-out and database recovery are implemented. Follow the setup guide to verify two instances locally. |
-| G2 | AI innings summary with three highlights | Pending | No summary generator yet. |
-| Bonus | Wicket push notifications | Pending | No push notification implementation yet. |
-| Bonus | Offline scorecard PWA | Pending | No PWA yet. |
-| Bonus | Voice Ask the match | Pending | No voice input or Q&A yet. |
-
-See [requirements.md.txt](requirements.md) for the full evaluation checklist and [match creation](docs/match-creation.md) for the separate team selection, toss and innings setup flow.
+Live scores, replay, scheduling, roster management, predictions, leaderboard, chat and commentary are implemented. The requested `/ws` and `/api/health` contract paths, grounded Ask the match, innings summaries, wicket push notifications, offline PWA and voice questions remain outstanding. Chat currently uses a five-message per-over limit and client polling.

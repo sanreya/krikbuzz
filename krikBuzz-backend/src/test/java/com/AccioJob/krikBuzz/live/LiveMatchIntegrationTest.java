@@ -8,11 +8,16 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.WebSocketMessage;
+import com.AccioJob.krikBuzz.Entity.Match;
+import com.AccioJob.krikBuzz.Enum.MatchStatus;
+import com.AccioJob.krikBuzz.Enum.MatchType;
+import com.AccioJob.krikBuzz.Repository.MatchRepository;
+import java.time.Instant;
 import java.util.concurrent.*;
 import static org.mockito.Mockito.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "prediction.window-seconds=0")
 @ActiveProfiles("test")
 class LiveMatchIntegrationTest {
     @Autowired LiveMatchService matches;
@@ -21,6 +26,10 @@ class LiveMatchIntegrationTest {
     @Autowired LiveBallStore store;
     @MockitoBean PresetMatchEngine engine;
     @Autowired BallGenerator generator;
+    @Autowired MatchRepository matchRepository;
+    @Autowired org.springframework.transaction.support.TransactionTemplate transactions;
+    @Autowired tools.jackson.databind.ObjectMapper json;
+    @Autowired org.springframework.beans.factory.ObjectProvider<RedisBallPublisher> redis;
     @BeforeEach void mockEngine() {
         when(engine.advance(nullable(Ball.class), nullable(String.class))).thenAnswer(call -> {
             Ball previous = call.getArgument(0);
@@ -35,7 +44,19 @@ class LiveMatchIntegrationTest {
                     .inMatch(id, previous == null ? 1 : previous.seq() + 1);
         });
     }
-    @BeforeEach @AfterEach void clear() { jdbc.update("DELETE FROM live_ball"); }
+    @BeforeEach void seedMatches() {
+        jdbc.update("DELETE FROM live_ball");
+        jdbc.update("DELETE FROM prediction_windows");
+        matchRepository.deleteAll();
+        Instant now = Instant.now();
+        int offset = 0;
+        for (String id : java.util.List.of("demo", "new-match", "another-match")) {
+            matchRepository.save(Match.builder().id(id).matchName(id).matchType(MatchType.T20)
+                    .status(MatchStatus.UPCOMING).startTime(now.minusSeconds(30 - offset++))
+                    .endTime(now.plusSeconds(3600)).build());
+        }
+    }
+    @AfterEach void clear() { jdbc.update("DELETE FROM live_ball"); }
 
     @Test void storesAndReplaysOnlyNewBallsInOrder() {
         Ball first = matches.generate();
@@ -61,48 +82,80 @@ class LiveMatchIntegrationTest {
         } finally { hub.remove(session); }
     }
 
-    @Test void reconnectWithOldMatchReplaysNewMatchFromItsFirstBall() throws Exception {
+    @Test void reconnectReplaysTheRequestedMatch() throws Exception {
         Ball old = matches.generate();
         matches.generate();
         Ball first = matches.generateForMatch("new-match");
-        Ball second = matches.generate();
+        Ball second = matches.generateForMatch("new-match");
         var messages = new LinkedBlockingQueue<String>();
         WebSocketSession session = recordingSession("changed", messages);
         try {
-            matches.subscribe(session, old.matchId(), old.seq() + 100);
-            assertTrue(messages.poll(2, TimeUnit.SECONDS).contains("match_changed"));
+            matches.subscribe(session, first.matchId(), 0);
             assertTrue(messages.poll(2, TimeUnit.SECONDS).contains("\"seq\":" + first.seq()));
             assertTrue(messages.poll(2, TimeUnit.SECONDS).contains("\"seq\":" + second.seq()));
-            Ball live = matches.generate();
+            Ball live = matches.generateForMatch("new-match");
             assertTrue(messages.poll(2, TimeUnit.SECONDS).contains("\"seq\":" + live.seq()));
         } finally { hub.remove(session); }
     }
 
-    @Test void connectedClientReceivesMatchChangeBeforeTheNewBall() throws Exception {
+    @Test void connectedClientReceivesOnlyItsSelectedMatch() throws Exception {
         Ball old = matches.generate();
         var messages = new LinkedBlockingQueue<String>();
         WebSocketSession session = recordingSession("connected", messages);
         try {
             matches.subscribe(session, old.matchId(), old.seq());
             Ball next = matches.generateForMatch("another-match");
-            String change = messages.poll(2, TimeUnit.SECONDS);
-            assertNotNull(change);
-            assertTrue(change.contains("match_changed") && change.contains(next.matchId()));
+            assertNull(messages.poll(200, TimeUnit.MILLISECONDS));
+            hub.remove(session);
+            matches.subscribe(session, next.matchId(), 0);
             assertTrue(messages.poll(2, TimeUnit.SECONDS).contains("\"seq\":" + next.seq()));
         } finally { hub.remove(session); }
     }
 
-    @Test void completedSecondInningsStartsANewMatch() {
+    @Test void completedSecondInningsDoesNotGenerateAnotherBall() {
         Ball first = matches.generate();
         store.insert(new Ball(first.seq() + 1, 2, 20, 6, true, 0, false,
                 first.batter(), first.bowler(), 100, 5, 120, "Final ball",
                 first.createdAt(), 0, 1, first.matchId()));
-        Ball next = matches.generate();
-        assertNotEquals(first.matchId(), next.matchId());
-        assertEquals(1, next.innings());
-        assertEquals(1, next.over());
-        assertEquals(1, next.delivery());
-        assertEquals(java.util.List.of(next), matches.after(next.matchId(), 0));
+        assertNull(matches.generate());
+        assertEquals(2, matches.after(first.matchId(), 0).size());
+    }
+
+    @Test void generatedCommentaryIsSavedAndPushedOnce() {
+        Ball ball = matches.generate();
+        LiveHub notifications = mock(LiveHub.class);
+        CommentaryWorker worker = new CommentaryWorker(jdbc, transactions, store, notifications, redis, json,
+                "test-key", "test-model") {
+            @Override String generate(Ball delivery) { return "A crisp delivery from the bowler."; }
+        };
+        try {
+            worker.enqueue(ball.seq());
+            worker.processOne();
+            worker.processOne();
+            Ball saved = store.bySequence(ball.seq()).orElseThrow();
+            assertEquals("A crisp delivery from the bowler.", saved.commentary());
+            assertEquals("DONE", jdbc.queryForObject("SELECT state FROM commentary_jobs WHERE seq=?", String.class, ball.seq()));
+            verify(notifications, times(1)).commentaryUpdated(saved);
+        } finally {
+            jdbc.update("DELETE FROM commentary_jobs WHERE seq=?", ball.seq());
+        }
+    }
+
+    @Test void failedCommentaryKeepsTheTemplateAndSchedulesARetry() {
+        Ball ball = matches.generate();
+        CommentaryWorker worker = new CommentaryWorker(jdbc, transactions, store, mock(LiveHub.class), redis, json,
+                "test-key", "test-model") {
+            @Override String generate(Ball delivery) { throw new IllegalStateException(); }
+        };
+        try {
+            worker.enqueue(ball.seq());
+            worker.processOne();
+            assertEquals(ball.commentary(), store.bySequence(ball.seq()).orElseThrow().commentary());
+            assertEquals("WAIT", jdbc.queryForObject("SELECT state FROM commentary_jobs WHERE seq=?", String.class, ball.seq()));
+            assertEquals(1, jdbc.queryForObject("SELECT attempts FROM commentary_jobs WHERE seq=?", Integer.class, ball.seq()));
+        } finally {
+            jdbc.update("DELETE FROM commentary_jobs WHERE seq=?", ball.seq());
+        }
     }
 
     private WebSocketSession recordingSession(String id, BlockingQueue<String> messages) throws Exception {

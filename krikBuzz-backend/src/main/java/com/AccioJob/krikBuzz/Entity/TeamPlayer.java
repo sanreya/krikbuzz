@@ -39,6 +39,14 @@ public class TeamPlayer {
     @Builder.Default
     private Boolean active = true;
 
+    @Column(name = "is_playing_xi", nullable = false, columnDefinition = "boolean not null default false")
+    @Builder.Default
+    private Boolean playingXi = false;
+
+    @Column(name = "is_captain", nullable = false, columnDefinition = "boolean not null default false")
+    @Builder.Default
+    private Boolean captain = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

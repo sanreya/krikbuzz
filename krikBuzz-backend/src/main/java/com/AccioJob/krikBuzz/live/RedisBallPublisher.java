@@ -17,4 +17,7 @@ public class RedisBallPublisher {
     public void publish(long seq) {
         redis.convertAndSend(CHANNEL, Long.toString(seq));
     }
+    public void commentary(long seq) {
+        redis.convertAndSend(CHANNEL, "commentary:" + seq);
+    }
 }

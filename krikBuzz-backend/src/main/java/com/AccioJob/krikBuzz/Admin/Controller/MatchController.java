@@ -1,17 +1,17 @@
 package com.AccioJob.krikBuzz.Admin.Controller;
 
-import com.AccioJob.krikBuzz.match.DTO.MatchCreationResponse;
-import com.AccioJob.krikBuzz.match.Orchestrator.Orchestrator;
+import com.AccioJob.krikBuzz.match.Service.MatchScheduleService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 @RestController @RequiredArgsConstructor
 @RequestMapping("/matches")
 public class MatchController {
-    private final Orchestrator orchestrator;
+    private final MatchScheduleService scheduling;
 
-    @PostMapping("/simulate")
-    public MatchCreationResponse simulate() {
-        return orchestrator.simulate();
+    @PostMapping("/schedule")
+    @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    public MatchScheduleService.Booking schedule(@RequestBody MatchScheduleService.Request request) {
+        return scheduling.schedule(request);
     }
 }

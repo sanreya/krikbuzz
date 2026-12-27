@@ -82,16 +82,18 @@ public class LiveHub {
     public synchronized void broadcast(Ball ball) {
         String message = encode(ball);
         clients.values().forEach(client -> {
-            if (!client.open || ball.seq() <= client.lastSeq) return;
-            if (client.open && !client.matchId.equals(ball.matchId())) {
-                client.replay(json.writeValueAsString(Map.of("type", "match_changed", "matchId", ball.matchId())));
-                client.matchId = ball.matchId();
-                client.lastSeq = 0;
-            }
+            if (!client.open || !client.matchId.equals(ball.matchId()) || ball.seq() <= client.lastSeq) return;
             if (client.open) {
                 client.offer(message);
                 client.lastSeq = ball.seq();
             }
+        });
+    }
+    public synchronized void commentaryUpdated(Ball ball) {
+        String message = json.writeValueAsString(Map.of("type", "commentary", "matchId", ball.matchId(),
+                "seq", ball.seq(), "commentary", ball.commentary()));
+        clients.values().forEach(client -> {
+            if (client.open && client.matchId.equals(ball.matchId())) client.offer(message);
         });
     }
 }

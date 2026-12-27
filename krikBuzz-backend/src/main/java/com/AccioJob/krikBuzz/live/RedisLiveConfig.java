@@ -17,7 +17,13 @@ public class RedisLiveConfig {
     RedisMessageListenerContainer liveRedisListener(RedisConnectionFactory factory, LiveMatchService matches) {
         RedisMessageListenerContainer container = new RedisMessageListenerContainer();
         container.setConnectionFactory(factory);
-        container.addMessageListener((message, pattern) -> matches.refreshFromStore(),
+        container.addMessageListener((message, pattern) -> {
+            String payload = new String(message.getBody(), java.nio.charset.StandardCharsets.UTF_8);
+            if (payload.startsWith("commentary:")) {
+                try { matches.commentaryUpdated(Long.parseLong(payload.substring(11))); }
+                catch (NumberFormatException ignored) {}
+            } else matches.refreshFromStore();
+        },
                 new ChannelTopic(RedisBallPublisher.CHANNEL));
         return container;
     }
