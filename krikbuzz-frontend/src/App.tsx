@@ -273,7 +273,7 @@ function LiveMatchPage() {
   const [balls, setBalls] = useState<Ball[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [connection, setConnection] = useState<'connecting' | 'live' | 'reconnecting' | 'disconnected'>('connecting')
+  const [connection, setConnection] = useState<'connecting' | 'live' | 'polling' | 'reconnecting' | 'disconnected'>('connecting')
   const [tab, setTab] = useState<'commentary' | 'scorecard' | 'squads' | 'questions' | 'summaries'>('commentary')
   const [eventEffect, setEventEffect] = useState('')
   const [simulating, setSimulating] = useState(false)
@@ -324,6 +324,53 @@ function LiveMatchPage() {
   useEffect(() => {
     if (!canConnect) return
     let disposed = false
+    let pollTimer: number | undefined
+    let polling = false
+    const receiveBall = (ball: Ball, matchId: string) => {
+      if (matchId !== activeIdRef.current || knownBallsRef.current.has(ball.seq) || ball.seq <= seqRef.current) return
+      knownBallsRef.current.add(ball.seq)
+      seqRef.current = ball.seq
+      persistCursor(matchId, ball.seq)
+      const commentary = pendingCommentaryRef.current.get(ball.seq)
+      pendingCommentaryRef.current.delete(ball.seq)
+      setBalls((current) => [...current, commentary ? { ...ball, commentary } : ball])
+      setScore((current) => current ? {
+        ...current, id: matchId, status: 'LIVE', runs: ball.total, wickets: ball.wickets,
+        overs: formatOvers(ball.legalBalls),
+        runRate: ball.legalBalls ? Math.round((ball.total * 600) / ball.legalBalls) / 100 : 0,
+        seq: ball.seq, innings: ball.innings,
+      } : current)
+      setEventEffect(ball.wicket ? 'wicket' : ball.runs >= 4 ? (ball.runs >= 6 ? 'six' : 'boundary') : 'run')
+      window.clearTimeout(effectTimerRef.current)
+      effectTimerRef.current = window.setTimeout(() => setEventEffect(''), 1100)
+      if (shouldFollowRef.current) window.requestAnimationFrame(() => feedRef.current?.scrollTo({ top: 0, behavior: 'smooth' }))
+    }
+    const poll = async () => {
+      if (disposed || polling) return
+      window.clearTimeout(pollTimer)
+      polling = true
+      const matchId = activeIdRef.current
+      try {
+        const { data } = await api.get<{ matchId: string; balls: Ball[] }>(`/matches/${encodeURIComponent(matchId)}/balls`, {
+          params: { since: Math.max(0, seqRef.current - 12) },
+        })
+        if (disposed || socketRef.current?.readyState === WebSocket.OPEN || matchId !== activeIdRef.current) return
+        if (data.matchId === matchId) {
+          const lines = new Map(data.balls.map((ball) => [ball.seq, ball.commentary]))
+          setBalls((current) => current.map((ball) => lines.has(ball.seq) ? { ...ball, commentary: lines.get(ball.seq)! } : ball))
+          data.balls.forEach((ball) => receiveBall(ball, matchId))
+        }
+        setConnection('polling')
+      } catch {
+        if (!disposed && socketRef.current?.readyState !== WebSocket.OPEN) setConnection('disconnected')
+      } finally {
+        polling = false
+        if (!disposed && socketRef.current?.readyState !== WebSocket.OPEN) {
+          window.clearTimeout(pollTimer)
+          pollTimer = window.setTimeout(() => void poll(), 3000)
+        }
+      }
+    }
     const connect = () => {
       if (disposed) return
       setConnection(reconnectCountRef.current ? 'reconnecting' : 'connecting')
@@ -341,6 +388,7 @@ function LiveMatchPage() {
       const updatedDuringRefresh = new Set<number>()
       socketRef.current = socket
       socket.onopen = () => {
+        window.clearTimeout(pollTimer)
         reconnectCountRef.current = 0
         setConnection('live')
         // Recover commentary generated while this client was disconnected.
@@ -370,30 +418,7 @@ function LiveMatchPage() {
             return
           }
           if (message.type !== 'ball' || !message.ball || !message.matchId || knownBallsRef.current.has(message.ball.seq)) return
-          const ball = message.ball
-          if (ball.seq <= seqRef.current) return
-          knownBallsRef.current.add(ball.seq)
-          seqRef.current = ball.seq
-          activeIdRef.current = message.matchId
-          persistCursor(message.matchId, ball.seq)
-          const commentary = pendingCommentaryRef.current.get(ball.seq)
-          pendingCommentaryRef.current.delete(ball.seq)
-          setBalls((current) => [...current, commentary ? { ...ball, commentary } : ball])
-          setScore((current) => current ? {
-            ...current,
-            id: message.matchId,
-            status: 'LIVE',
-            runs: ball.total,
-            wickets: ball.wickets,
-            overs: formatOvers(ball.legalBalls),
-            runRate: ball.legalBalls ? Math.round((ball.total * 600) / ball.legalBalls) / 100 : 0,
-            seq: ball.seq,
-            innings: ball.innings,
-          } : current)
-          setEventEffect(ball.wicket ? 'wicket' : ball.runs >= 4 ? (ball.runs >= 6 ? 'six' : 'boundary') : 'run')
-          window.clearTimeout(effectTimerRef.current)
-          effectTimerRef.current = window.setTimeout(() => setEventEffect(''), 1100)
-          if (shouldFollowRef.current) window.requestAnimationFrame(() => feedRef.current?.scrollTo({ top: 0, behavior: 'smooth' }))
+          receiveBall(message.ball, message.matchId)
         } catch {
           setConnection('disconnected')
         }
@@ -402,6 +427,7 @@ function LiveMatchPage() {
       socket.onclose = () => {
         if (disposed) return
         setConnection('reconnecting')
+        void poll()
         reconnectCountRef.current += 1
         const delay = Math.min(12000, 750 * (2 ** Math.min(reconnectCountRef.current, 4)))
         reconnectTimerRef.current = window.setTimeout(connect, delay)
@@ -411,6 +437,7 @@ function LiveMatchPage() {
     return () => {
       disposed = true
       window.clearTimeout(reconnectTimerRef.current)
+      window.clearTimeout(pollTimer)
       window.clearTimeout(effectTimerRef.current)
       socketRef.current?.close()
       socketRef.current = null
@@ -430,7 +457,7 @@ function LiveMatchPage() {
   }
 
   const recent = balls.slice(-6).reverse()
-  const connectionLabel = connection === 'live' ? 'LIVE' : connection === 'connecting' || connection === 'reconnecting' ? 'RECONNECTING' : 'DISCONNECTED'
+  const connectionLabel = connection === 'live' || connection === 'polling' ? 'LIVE' : connection === 'connecting' || connection === 'reconnecting' ? 'RECONNECTING' : 'DISCONNECTED'
   const sortedBalls = [...balls].reverse()
 
   return (
@@ -447,7 +474,7 @@ function LiveMatchPage() {
             <div className="score-hero-copy"><span className="eyebrow">INNINGS {score.innings ?? '—'}</span><h1>{score.name || 'Match centre'}</h1><p>Every ball, as it happens.</p></div>
             <div className="score-big"><strong key={`${score.runs}-${score.wickets}`}>{score.runs ?? '—'}<span>/</span>{score.wickets ?? '—'}</strong><div className="score-big-meta"><span>{score.overs ?? '—'} <small>OVERS</small></span><i /><span>{formatRate(score.runRate)} <small>RUN RATE</small></span></div></div>
           </div>
-          <div className="score-hero-footer"><span><span className={`status-dot ${connection !== 'live' ? 'status-dot-muted' : ''}`} />{connection === 'live' ? 'Ball-by-ball connected' : connection === 'reconnecting' ? 'Restoring live connection' : connection === 'connecting' ? 'Connecting to live feed' : 'Live feed unavailable'}</span><span className="sequence-label">SEQ {score.seq ?? 0}</span></div>
+          <div className="score-hero-footer"><span><span className={`status-dot ${connection !== 'live' ? 'status-dot-muted' : ''}`} />{connection === 'live' ? 'Ball-by-ball connected' : connection === 'polling' ? 'Updating every 3 seconds' : connection === 'reconnecting' ? 'Restoring live connection' : connection === 'connecting' ? 'Connecting to live feed' : 'Live feed unavailable'}</span><span className="sequence-label">SEQ {score.seq ?? 0}</span></div>
           <div className="score-hero-deco" aria-hidden="true"><span /><span /><span /></div>
         </section>
 
