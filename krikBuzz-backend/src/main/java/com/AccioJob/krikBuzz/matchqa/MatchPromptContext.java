@@ -7,10 +7,12 @@ import java.util.regex.Pattern;
 final class MatchPromptContext {
     private MatchPromptContext() {}
 
-    private static final Pattern SCORE_ONLY = Pattern.compile("\\b(score|scoreboard|total|run rate|overs|venue|toss|format|status)\\b");
+    private static final Pattern SCORE_ONLY = Pattern.compile("\\b(score|scoreboard|total|run rate|overs|venue|toss|format|status|winner|won|winning|lead|ahead)\\b");
     private static final Pattern PLAYER = Pattern.compile("\\b(player|batter|batsman|batsmen|batting|runs|scored|boundary|boundaries|fours|sixes|highest|most|bowler|bowling|wickets|wicket|figures|strike rate|economy)\\b");
     private static final Pattern SQUAD = Pattern.compile("\\b(squad|xi|lineup|line-up|playing|roster|captain|team members)\\b");
     private static final Pattern RECENT = Pattern.compile("\\b(last|recent|previous|happened|delivery|deliveries|ball-by-ball|over \\d+|ball \\d+)\\b");
+    private static final Pattern BATTING = Pattern.compile("\\b(batter|batsman|batsmen|batting|scored|fours|sixes|strike rate|most runs|highest score)\\b");
+    private static final Pattern BOWLING = Pattern.compile("\\b(bowler|bowling|wicket|wickets|figures|economy|conceded)\\b");
 
     static String compact(MatchContextService.Context context, String question) {
         String q = question.toLowerCase(Locale.ROOT);
@@ -19,6 +21,8 @@ final class MatchPromptContext {
         boolean namedPlayer = context.teams().stream().flatMap(t -> t.playingXi().stream())
                 .anyMatch(name -> mentionsName(q, name));
         boolean player = PLAYER.matcher(q).find() || namedPlayer;
+        boolean batting = BATTING.matcher(q).find();
+        boolean bowling = BOWLING.matcher(q).find();
         // Unknown question types retain scorecards for broader match questions.
         boolean scoreOnly = SCORE_ONLY.matcher(q).find() && !player && !squad && !recent;
         StringBuilder out = new StringBuilder();
@@ -27,7 +31,11 @@ final class MatchPromptContext {
                 .append("; toss=").append(context.toss()).append('\n');
         for (var team : context.teams()) {
             out.append("Team: ").append(team.name());
-            if (squad || namedPlayer) out.append("; XI: ").append(String.join(", ", team.playingXi()));
+            if (squad) out.append("; XI: ").append(String.join(", ", team.playingXi()));
+            else if (namedPlayer) {
+                var matches = team.playingXi().stream().filter(name -> mentionsName(q, name)).toList();
+                if (!matches.isEmpty()) out.append("; named XI: ").append(String.join(", ", matches));
+            }
             out.append('\n');
         }
         for (var innings : context.innings()) {
@@ -36,13 +44,18 @@ final class MatchPromptContext {
                     .append(innings.runs()).append('/').append(innings.wickets())
                     .append(", legal balls=").append(innings.legalBalls()).append('\n');
             if (!scoreOnly && (!squad || player) && (!recent || player)) {
-                out.append("Bat (runs/balls, out=*): ");
-                for (var b : innings.batting()) out.append(b.name()).append(' ').append(b.runs())
-                        .append('/').append(b.balls()).append(b.dismissed() ? "*" : "").append("; ");
-                out.append("\nBowl (runs/legal balls/wickets): ");
-                for (var b : innings.bowling()) out.append(b.name()).append(' ').append(b.runs())
-                        .append('/').append(b.legalBalls()).append('/').append(b.wickets()).append("; ");
-                out.append('\n');
+                if (batting || !bowling) {
+                    out.append("Bat (runs/balls, out=*): ");
+                    for (var b : innings.batting()) out.append(b.name()).append(' ').append(b.runs())
+                            .append('/').append(b.balls()).append(b.dismissed() ? "*" : "").append("; ");
+                    out.append('\n');
+                }
+                if (bowling || !batting) {
+                    out.append("Bowl (runs/legal balls/wickets): ");
+                    for (var b : innings.bowling()) out.append(b.name()).append(' ').append(b.runs())
+                            .append('/').append(b.legalBalls()).append('/').append(b.wickets()).append("; ");
+                    out.append('\n');
+                }
             }
         }
         if (recent) {

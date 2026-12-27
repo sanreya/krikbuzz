@@ -56,7 +56,10 @@ public class MatchQuestionService {
         var cacheKey = new CacheKey(matchId, snapshot.throughSequence(), facts,
                 question.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " "));
         Answer cached = answers.get(cacheKey);
-        if (cached != null) return cached;
+        if (cached != null) {
+            quota.reserve(matchId);
+            return cached;
+        }
         if (!slots.tryAcquire()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Match Q&A is busy. Please try again shortly.");
         try {
             quota.reserve(matchId);
@@ -76,7 +79,11 @@ public class MatchQuestionService {
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                         "Match Q&A is temporarily unavailable. Please try again.");
             }
-            String content = json.readTree(response.body()).path("choices").path(0).path("message").path("content").asString();
+            var responseJson = json.readTree(response.body());
+            var usage = responseJson.path("usage");
+            log.debug("Groq match Q&A tokens: prompt={}, completion={}",
+                    usage.path("prompt_tokens").asLong(), usage.path("completion_tokens").asLong());
+            String content = responseJson.path("choices").path(0).path("message").path("content").asString();
             Answer answer = parseAnswer(content, snapshot.throughSequence());
             answers.put(cacheKey, answer);
             return answer;

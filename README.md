@@ -153,6 +153,13 @@ to Groq count even if the provider fails. Once the allowance is exhausted,
 the endpoint returns HTTP 429 and the UI disables submission until the next
 over. Groq's own rate limits still apply to commentary and Q&A together.
 
+Q&A sends compact, question-relevant facts, including scorecards or recent
+deliveries when needed. Identical questions for the same match snapshot reuse
+an in-memory answer and still count toward the five-question allowance.
+Completion tokens are capped at 384. Enable DEBUG logging for
+`com.AccioJob.krikBuzz.matchqa.MatchQuestionService` to see Groq's reported
+prompt and completion token counts.
+
 Redis live notifications and leaderboard caching are independently configurable. PostgreSQL holds the authoritative records. For multiple instances, use the same database and Redis server, and enable the simulator on only one instance. See [Redis setup](krikBuzz-backend/docs/redis-pubsub.md).
 
 ## Checks
