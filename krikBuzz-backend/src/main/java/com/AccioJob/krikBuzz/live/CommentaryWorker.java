@@ -17,7 +17,7 @@ import java.time.Duration;
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.Semaphore;
 
 @Component
 @EnableScheduling
@@ -32,7 +32,7 @@ public class CommentaryWorker {
     private final String key;
     private final String model;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    private final AtomicBoolean busy = new AtomicBoolean();
+    private final Semaphore workers = new Semaphore(4);
 
     public CommentaryWorker(JdbcTemplate jdbc, TransactionTemplate transactions, LiveBallStore store,
                             LiveHub hub, ObjectProvider<RedisBallPublisher> redis, ObjectMapper json,
@@ -48,16 +48,8 @@ public class CommentaryWorker {
         this.model = model;
     }
 
-    // Spread three AI lines across the legal deliveries of each over.
-    static boolean selected(Ball ball) {
-        if (!ball.legal() || ball.legalBalls() <= 0) return false;
-        int position = ball.legalBalls() % 6;
-        return position == 2 || position == 4 || position == 0;
-    }
-
     // Called in the same transaction as the ball insert.
     public void enqueue(Ball ball) {
-        if (!selected(ball)) return;
         if (!key.isEmpty()) jdbc.update(
                 "INSERT INTO commentary_jobs (seq,state,attempts,available_at) VALUES (?,'WAIT',0,?)",
                 ball.seq(), System.currentTimeMillis());
@@ -65,13 +57,13 @@ public class CommentaryWorker {
 
     @Scheduled(fixedDelay = 500)
     public void tick() {
-        if (key.isEmpty() || !busy.compareAndSet(false, true)) return;
+        if (key.isEmpty() || !workers.tryAcquire()) return;
         Thread.ofVirtual().start(() -> {
             try { processOne(); }
             catch (RuntimeException e) {
                 org.slf4j.LoggerFactory.getLogger(CommentaryWorker.class)
                         .warn("Commentary worker failed ({})", e.getClass().getSimpleName());
-            } finally { busy.set(false); }
+            } finally { workers.release(); }
         });
     }
 
@@ -90,11 +82,6 @@ public class CommentaryWorker {
         if (claimed == 0) return;
         try {
             Ball ball = store.bySequence(seq).orElseThrow();
-            // Discard unselected jobs left over from the previous per-ball policy.
-            if (!selected(ball)) {
-                jdbc.update("UPDATE commentary_jobs SET state='SKIPPED' WHERE seq=?", seq);
-                return;
-            }
             String line = generate(ball);
             transactions.executeWithoutResult(status -> {
                 jdbc.update("UPDATE live_ball SET commentary=? WHERE seq=?", line, seq);

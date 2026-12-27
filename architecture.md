@@ -48,7 +48,7 @@ flowchart LR
 
 An administrator configures each team's playing XI and captain. Scheduling validates the two sides and reserves a future four-hour slot. The setup flow records the participating teams and selected players, performs the toss and initializes the first innings. Match squads preserve the selection for that match independently of later roster edits.
 
-At each scheduler tick, `LiveMatchService` checks the scheduled time windows. It marks expired matches completed and selects a due match. With no due match, no delivery is generated. The default tick interval is 3,750 ms.
+At each scheduler tick, `LiveMatchService` checks the scheduled time windows. It marks expired matches completed and selects a due match. With no due match, no delivery is generated. The default tick interval is 3,000 ms. Automatic scheduling books available four-hour slots using eligible teams and respects existing bookings.
 
 Before each over, including the first, a prediction window opens. The engine waits for the window to close before generating the next delivery. The default window is 300 seconds. An innings ends at 120 legal balls or 10 wickets. The simulator uses the selected players and updates innings, over and match state as it advances.
 
@@ -91,13 +91,13 @@ Leaderboard rankings include exact guesses only. They sort by correct guesses de
 
 ## Fan chat
 
-Chat submissions are associated with a match, innings and over. The backend permits five submissions per user per over, including blocked and unreviewed submissions. The moderation provider reviews text before an approved message receives a publication record. When the provider is unavailable or unconfigured, a local profanity filter is used. Blocked submissions return HTTP 422 and do not appear in published history.
+Chat submissions are associated with a match, innings and over. The backend permits five submissions per user per match in a rolling 10-second window, including blocked and unreviewed submissions. The moderation provider reviews text before an approved message receives a publication record. When the provider is unavailable or unconfigured, a local profanity filter is used. Blocked submissions return HTTP 422 and do not appear in published history.
 
 The React chat panel polls the history endpoint every 1.5 seconds while open, using the publication ID as its cursor. Initial history returns up to 50 messages and subsequent requests return up to 100.
 
 ## AI commentary
 
-Each ball immediately receives a template line. When `GROQ_API_KEY` is set, the delivery transaction also inserts a commentary job. The worker claims jobs in sequence order and generates a short line from ball data and score. It saves the result and notifies viewers. Failed jobs retry after 60 seconds, up to three attempts. The original template remains available if generation fails. Existing deliveries are not backfilled.
+Each ball immediately receives a template line. When `GROQ_API_KEY` is set, the delivery transaction also inserts a commentary job for every delivery, including extras. Background workers generate a short line from ball data and score, save the result and notify viewers. Each job makes at most one provider attempt. The original template remains available if generation fails. Existing deliveries are not backfilled.
 
 ## API boundaries
 

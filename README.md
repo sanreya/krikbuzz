@@ -66,7 +66,7 @@ Open a match online and allow the service worker to install. Switch the browser 
 
 The startup roster initializer fills missing team membership links from existing player and team records. It preserves existing links. National teams use matching countries; franchise rosters are deterministic demo allocations. The initializer does not create the underlying team and player catalogue. Configure playing XIs before scheduling.
 
-The generator checks scheduled matches rather than creating a new fixture on every completion. Without a scheduled match in its time window, it produces no balls. The default scheduler tick is 3,750 ms and prediction windows default to 300 seconds.
+The generator checks scheduled matches every 3,000 ms. Automatic scheduling books a four-hour match slot when one is available and eligible teams exist. Admin bookings retain their slots. Without a due match, no balls are generated. Prediction windows default to 300 seconds and pause play.
 
 ## API overview
 
@@ -92,7 +92,7 @@ All paths below include the backend's `/api` context path.
 
 A prediction body can be `{"innings":1,"over":1,"bucket":"6-10"}`. Buckets are `0-5`, `6-10` and `11+`. Exact picks earn 10 points and adjacent picks earn 3. The leaderboard ranks exact guesses, breaking ties by combined response time and then user ID.
 
-A chat submission accepts `{"text":"Great over!"}` or `{"content":"Great over!"}`. Approved messages are published. Blocked messages return HTTP 422. The limit is five submissions per match over. The client polls published messages every 1.5 seconds while chat is open.
+A chat submission accepts `{"text":"Great over!"}` or `{"content":"Great over!"}`. Approved messages are published. Blocked messages return HTTP 422. Each fan can submit five messages per match in a rolling 10-second window. Further submissions return HTTP 429. The client polls published messages every 1.5 seconds while chat is open.
 
 Save the `matchId` and `seq` of each processed ball for reconnects. The socket sends missed balls in order before live updates. HTTP replay also accepts `sinceMatchId` when using the `demo` alias. See [reconnect and replay](krikBuzz-backend/docs/reconnect-replay.md) for protocol background.
 
@@ -128,7 +128,7 @@ latency require separate measurement.
 
 Spring properties `live.simulation.interval-ms` and `prediction.window-seconds` control the tick interval and prediction window. Pass them as application arguments, for example `--prediction.window-seconds=30`, for a shorter local demo.
 
-Commentary starts with a score-based template. With a Groq key, a background worker generates a factual line from stored ball data and retries failed jobs up to three times. The template remains if generation fails. Chat uses a local profanity filter when the AI provider is unavailable or unconfigured.
+Commentary starts with a score-based template. With a Groq key, a background worker attempts a factual line from stored ball data for every delivery. The template remains if generation fails. Chat uses a local profanity filter when the AI provider is unavailable or unconfigured.
 
 ### AI commentary and match Q&A
 
@@ -146,11 +146,9 @@ variables and restart it. Keep the key out of the frontend configuration.
 The default model is `openai/gpt-oss-20b`. A `GROQ_MODEL` override must support
 the reasoning settings used by the backend.
 
-The commentary worker generates up to three AI lines per over, on the second,
-fourth and sixth legal deliveries. Extras and other deliveries retain their
-score-based templates. Incomplete overs may have fewer AI lines. Generated
-lines are saved for live display and replay while scoring continues. Each
-selected delivery makes at most one Groq attempt. If generation fails or no
+Every delivery queues a commentary job when the key is configured, including
+extras. Generated lines are saved for live display and replay while scoring
+continues. Each job makes at most one Groq attempt. If generation fails or no
 key is configured, the template remains.
 
 Open **Match centre → Ask AI** to ask independent questions about the selected
@@ -209,7 +207,7 @@ Status reflects the current implementation. **Done** means implemented. **Partia
 | M2 | Sequenced deliveries and ball-accurate scoreboard | Done | Deliveries, legal-ball overs, wickets and run rate are persisted. |
 | M3 | WebSocket fan-out within one second and ordered reconnect replay | Done | `/ws` is mapped by the Vite proxy. A 50-client local WebSocket integration test verifies latency and ordered replay. Production requires the equivalent gateway mapping. |
 | M4 | Over predictions, locking, scoring and leaderboard | Done | One pick per window. Exact buckets earn 10 points and adjacent buckets earn 3. |
-| M5 | Realtime chat, five messages per 10 seconds and AI moderation | Done | Moderation and published chat are implemented. The limit is five submissions per over, and the client polls for messages. |
+| M5 | Chat, five messages per 10 seconds and AI moderation | Done | The limit is five submissions per fan per match in a rolling 10-second window. The client polls for messages. |
 | M6 | Grounded AI ball commentary and Ask the match | Done | Groq commentary and match-specific Q&A use stored match data when configured. |
 | M7 | Responsive UI with loading, empty, error and accessibility states | Done | React provides the match centre and interface states. Broader accessibility testing remains useful. |
 
@@ -218,7 +216,7 @@ Status reflects the current implementation. **Done** means implemented. **Partia
 | ID | Requirement | Status | Notes |
 | --- | --- | --- | --- |
 | G1 | Redis pub/sub across two instances | Done | Optional live notifications and database recovery are implemented. See the [two-instance setup](krikBuzz-backend/docs/redis-pubsub.md) for verification. |
-| G2 | AI innings summary with three highlights | Done | No innings summary generator is implemented. |
+| G2 | AI innings summary with three highlights | Done | A background worker generates summaries for completed innings when Groq is configured. |
 | Bonus | Offline scorecard PWA | Done | The production PWA caches the app shell and saves read-only scorecards for matches opened online. See [Offline scorecard PWA](#offline-scorecard-pwa). |
 
 ### Evaluation checklist

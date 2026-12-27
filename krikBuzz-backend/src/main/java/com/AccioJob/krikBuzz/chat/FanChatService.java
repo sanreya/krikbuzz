@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import java.time.Instant;
 
 @Service
 public class FanChatService {
@@ -36,8 +37,8 @@ public class FanChatService {
             legalBalls = 0;
         }
         int over = Math.min(20, legalBalls / 6 + 1);
-        if (messages.countByMatchIdAndUserIdAndChatInningsAndChatOver(matchId, userId, innings, over) >= 5)
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "You have used your 5 messages for this over.");
+        if (messages.countByMatchIdAndUserIdAndCreatedAtGreaterThan(matchId, userId, Instant.now().minusSeconds(10)) >= 5)
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "You can send 5 messages every 10 seconds.");
         return messages.saveAndFlush(new FanChatMessage(matchId, userId, name, content, innings, over));
     }
 
