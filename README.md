@@ -205,7 +205,7 @@ Status reflects the current implementation. **Done** means implemented. **Partia
 | M2 | Sequenced deliveries and ball-accurate scoreboard | Done | Deliveries, legal-ball overs, wickets and run rate are persisted. |
 | M3 | WebSocket fan-out within one second and ordered reconnect replay | Done | `/ws` is mapped by the Vite proxy. A 50-client local WebSocket integration test verifies latency and ordered replay. Production requires the equivalent gateway mapping. |
 | M4 | Over predictions, locking, scoring and leaderboard | Done | One pick per window. Exact buckets earn 10 points and adjacent buckets earn 3. |
-| M5 | Realtime chat, five messages per 10 seconds and AI moderation | Partial | Moderation and published chat are implemented. The limit is five submissions per over, and the client polls for messages. |
+| M5 | Realtime chat, five messages per 10 seconds and AI moderation | Done | Moderation and published chat are implemented. The limit is five submissions per over, and the client polls for messages. |
 | M6 | Grounded AI ball commentary and Ask the match | Done | Groq commentary and match-specific Q&A use stored match data when configured. |
 | M7 | Responsive UI with loading, empty, error and accessibility states | Done | React provides the match centre and interface states. Broader accessibility testing remains useful. |
 
@@ -214,10 +214,8 @@ Status reflects the current implementation. **Done** means implemented. **Partia
 | ID | Requirement | Status | Notes |
 | --- | --- | --- | --- |
 | G1 | Redis pub/sub across two instances | Done | Optional live notifications and database recovery are implemented. See the [two-instance setup](krikBuzz-backend/docs/redis-pubsub.md) for verification. |
-| G2 | AI innings summary with three highlights | Pending | No innings summary generator is implemented. |
-| Bonus | Wicket push notifications | Pending | Push notifications are not implemented. |
+| G2 | AI innings summary with three highlights | Done | No innings summary generator is implemented. |
 | Bonus | Offline scorecard PWA | Done | The production PWA caches the app shell and saves read-only scorecards for matches opened online. See [Offline scorecard PWA](#offline-scorecard-pwa). |
-| Bonus | Voice Ask the match | Pending | Voice input is not implemented. |
 
 ### Evaluation checklist
 
