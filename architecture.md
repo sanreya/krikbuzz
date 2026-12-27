@@ -16,7 +16,9 @@ Krikbuzz Live combines a React match centre with a Spring Boot application. Post
 | Predictions | `prediction` | Prediction windows, scoring and leaderboard |
 | Chat | `chat` | Submission limits, moderation and published message history |
 | Commentary | `live/CommentaryWorker` | Asynchronous Groq commentary jobs |
-| Persistence | JPA, JDBC and `src/main/resources/schema.sql` | Entity mappings and delivery-related tables |
+| Persistence | JPA, JDBC and Flyway | Entity mappings and delivery-related tables |
+
+Flyway manages PostgreSQL schema changes through `krikBuzz-backend/src/main/resources/db/migration`. Hibernate validates mappings at startup. See the [database schema report](krikBuzz-backend/docs/database-schema-report.md) for table mappings and existing Neon migration guidance.
 
 Backend paths in this document are relative to `krikBuzz-backend/src/main/java/com/AccioJob/krikBuzz` unless stated otherwise.
 

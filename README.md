@@ -6,7 +6,7 @@ A cricket match centre with a Spring Boot backend and a responsive React client.
 
 - `krikBuzz-backend/` — Java 25, Spring Boot, PostgreSQL, WebSockets and optional Redis.
 - `krikbuzz-frontend/` — React, TypeScript and Vite.
-- `architecture.md` — component boundaries, data flow and operational limits.
+- [Architecture](architecture.md) — component boundaries, data flow and operational limits.
 - `requirements.md` — original project brief and evaluation checklist.
 
 ## Run locally
@@ -231,3 +231,19 @@ Status reflects the current implementation. **Done** means implemented. **Partia
 | Bonus | Working bonus features | +30 |
 
 The requested `/api/health` route remains outstanding. Actuator health is available at `/api/actuator/health`.
+
+## Database migrations and administrator accounts
+
+Flyway manages the backend schema through
+`krikBuzz-backend/src/main/resources/db/migration/V1__initial_schema.sql`.
+The redundant `schema.sql` has been removed. Hibernate validates the schema
+at startup. See the [database schema report](krikBuzz-backend/docs/database-schema-report.md)
+for entity mappings, foreign keys and guidance for an existing Neon database.
+The [architecture document](architecture.md) describes how persistence fits
+into the application.
+The `users` table stores the account name, email, password hash, role,
+active flag and timestamps. Administrator accounts use the `ADMIN` role.
+Public signup creates `FAN` accounts. No shared administrator credentials
+are included in the schema or repository. An administrator account must
+be provisioned separately with a password hash compatible with the
+application's password encoder.
