@@ -175,6 +175,33 @@ function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   )
 }
 
+type ScheduleEntry = { key: string; start: number; end: number; match?: LiveMatch }
+
+function todayUpcoming(matches: LiveMatch[], now: Date): ScheduleEntry[] {
+  const endOfDay = new Date(now)
+  endOfDay.setHours(24, 0, 0, 0)
+  const slot = 4 * 60 * 60 * 1000
+  const booked = matches.flatMap((match): ScheduleEntry[] => {
+    if (!match.startTime || !match.endTime || !['LIVE', 'UPCOMING'].includes(match.status ?? '')) return []
+    const start = Date.parse(match.startTime)
+    const end = Date.parse(match.endTime)
+    return Number.isFinite(start) && Number.isFinite(end) && end > now.getTime()
+      ? [{ key: match.id, start, end, match }] : []
+  }).sort((a, b) => a.start - b.start)
+  const entries = booked.filter((entry) => entry.match?.status === 'UPCOMING' && entry.start >= now.getTime() && entry.start < endOfDay.getTime())
+  const current = booked.find((entry) => entry.start <= now.getTime() && entry.end > now.getTime())
+  if (current) {
+    let start = current.end
+    while (start < endOfDay.getTime()) {
+      const overlap = booked.find((entry) => entry.start < start + slot && entry.end > start)
+      if (overlap) { start = overlap.end; continue }
+      entries.push({ key: `projected-${start}`, start, end: start + slot })
+      start += slot
+    }
+  }
+  return entries.sort((a, b) => a.start - b.start)
+}
+
 function MatchesPage() {
   const { user } = useAuth()
   const [matches, setMatches] = useState<LiveMatch[]>([])
@@ -200,6 +227,7 @@ function MatchesPage() {
   }, [loadMatches])
 
   const liveMatches = useMemo(() => matches.filter((match) => match.status === 'LIVE'), [matches])
+  const upcomingToday = todayUpcoming(matches, new Date())
   const featured = liveMatches[0] ?? matches[0]
 
   return (
@@ -243,12 +271,18 @@ function MatchesPage() {
       ) : <EmptyState icon={<Trophy size={22} />} title="Quiet on the pitch" body="There are no matches to show just yet. Check back soon for live action." />}
 
       <section className="week-section">
-        <div className="week-heading"><div><span className="eyebrow">COMING UP</span><h2>This week</h2></div><span className="week-label">FIXTURE RADAR</span></div>
-        {matches.filter((m) => m.status === 'UPCOMING').length
-          ? matches.filter((m) => m.status === 'UPCOMING').map((m) => <div className="week-empty" key={m.id}>
-              <div className="week-empty-icon"><Clock3 size={18} /></div><div><strong>{m.name}</strong><p>{m.startTime ? new Date(m.startTime).toLocaleString() : 'Time not set'}</p></div>
-            </div>)
-          : <div className="week-empty"><div className="week-empty-icon"><Clock3 size={18} /></div><div><strong>No upcoming fixtures</strong><p>Scheduled matches will appear here.</p></div><CircleHelp size={17} className="week-help" /></div>}
+        <div className="week-heading"><div><span className="eyebrow">COMING UP</span><h2>Today’s upcoming matches</h2></div><span className="week-label">LOCAL TIME</span></div>
+        {loading ? <p className="schedule-note">Loading today’s fixtures…</p> : upcomingToday.length ? <>
+          <div className="upcoming-list">{upcomingToday.map((entry) => {
+            const time = new Date(entry.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+            const end = new Date(entry.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+            const content = <><div className="week-empty-icon"><Clock3 size={18} /></div><div><strong>{entry.match?.name || 'Automatic match slot'}</strong><p>{time} – {end} · {entry.match ? 'Scheduled' : 'Estimated slot · teams pending'}</p></div>{entry.match && <ArrowRight size={16} className="week-help" />}</>
+            return entry.match
+              ? <Link className="week-empty upcoming-entry" key={entry.key} to={`/matches/${entry.match.id}`}>{content}</Link>
+              : <div className="week-empty upcoming-entry" key={entry.key}>{content}</div>
+          })}</div>
+          <p className="schedule-note">Estimated slots follow the current match’s four-hour window. Teams and times may change when a fixture is booked.</p>
+        </> : <div className="week-empty"><div className="week-empty-icon"><Clock3 size={18} /></div><div><strong>No upcoming fixtures today</strong><p>Scheduled matches will appear here.</p></div><CircleHelp size={17} className="week-help" /></div>}
       </section>
     </div>
   )
