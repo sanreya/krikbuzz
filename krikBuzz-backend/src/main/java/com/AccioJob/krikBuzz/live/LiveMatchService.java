@@ -1,6 +1,8 @@
 package com.AccioJob.krikBuzz.live;
 
 import org.springframework.stereotype.Service;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.WebSocketSession;
@@ -16,6 +18,8 @@ import java.util.UUID;
 
 @Service
 public class LiveMatchService {
+    private static final Logger log = LoggerFactory.getLogger(LiveMatchService.class);
+    private String generationState;
     private final LiveBallStore store;
     private final BallGenerator generator;
     private final LiveHub hub;
@@ -54,12 +58,22 @@ public class LiveMatchService {
                     List.of(MatchStatus.UPCOMING, MatchStatus.LIVE), now, now);
             if (requestedMatch != null && due.stream().noneMatch(m -> m.getId().equals(requestedMatch)))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Match is outside its scheduled window");
-            if (due.isEmpty()) return null;
+            if (due.isEmpty()) {
+                logGenerationState("No scheduled match is due");
+                return null;
+            }
             String target = requestedMatch == null ? due.get(0).getId() : requestedMatch;
             predictions.lockMatch(target);
             Ball previous = store.last().orElse(null);
             Ball matchPrevious = store.last(target).orElse(null);
-            if (!predictions.mayGenerate(target, matchPrevious, now)) return null;
+            if (!predictions.mayGenerate(target, matchPrevious, now)) {
+                boolean finished = matchPrevious != null && matchPrevious.innings() == 2
+                        && (matchPrevious.legalBalls() >= 120 || matchPrevious.wickets() >= 10);
+                logGenerationState("Match " + target + (finished
+                        ? " has finished" : " is waiting for its prediction window to close"));
+                return null;
+            }
+            generationState = null;
             Ball ball = engine.advance(previous, target);
             store.insert(ball);
             commentary.enqueue(ball);
@@ -67,24 +81,40 @@ public class LiveMatchService {
             return ball;
         });
         if (next == null) return null;
+        log.info("Ball committed matchId={} seq={} innings={} over={}",
+                next.matchId(), next.seq(), next.innings(), next.over());
         RedisBallPublisher publisher = redis.getIfAvailable();
         if (publisher == null) {
+            log.info("Broadcasting locally matchId={} seq={} subscribers={}",
+                    next.matchId(), next.seq(), hub.subscriberCount(next.matchId()));
             hub.broadcast(next);
         } else {
             try {
                 publisher.publish(next.seq());
             } catch (RuntimeException unavailable) {
-                org.slf4j.LoggerFactory.getLogger(LiveMatchService.class)
-                        .warn("Redis notification failed; refreshing local clients", unavailable);
+                log.warn("Redis notification failed matchId={} seq={}; refreshing local clients ({})",
+                        next.matchId(), next.seq(), unavailable.getClass().getSimpleName());
                 refreshFromStore();
             }
         }
         return next;
     }
+    private void logGenerationState(String state) {
+        if (!state.equals(generationState)) {
+            log.info("Simulation paused: {}", state);
+            generationState = state;
+        }
+    }
     // Redis is a wake-up signal. The committed database log supplies ordering and recovery.
     public synchronized void refreshFromStore() {
         long since = hub.minimumSequence();
-        if (since != Long.MAX_VALUE) store.after(since).forEach(hub::broadcast);
+        if (since != Long.MAX_VALUE) {
+            var balls = store.after(since);
+            if (!balls.isEmpty()) {
+                log.info("Refreshing {} committed balls after seq={}", balls.size(), since);
+                balls.forEach(hub::broadcast);
+            }
+        }
     }
     public synchronized void subscribe(WebSocketSession session, String savedMatchId, long since) {
         String current = store.last().map(Ball::matchId).orElse("demo");
@@ -92,6 +122,7 @@ public class LiveMatchService {
         long cursor = target.equals(savedMatchId) ? since : 0;
         List<Ball> missed = store.after(target, cursor);
         hub.add(session, target, cursor);
+        log.info("WebSocket subscribed matchId={} since={} replayCount={}", target, cursor, missed.size());
         if (savedMatchId != null && !savedMatchId.equals(target)) hub.matchChanged(session, target);
         missed.forEach(ball -> hub.send(session, ball));
     }

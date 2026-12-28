@@ -12,6 +12,8 @@ import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.context.event.EventListener;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 
 @Configuration
 @EnableScheduling
@@ -20,6 +22,11 @@ public class RedisLiveConfig {
 
     private static final Logger log =
             LoggerFactory.getLogger(RedisLiveConfig.class);
+
+    @EventListener
+    public void applicationReady(ApplicationReadyEvent event) {
+        log.info("Redis live delivery enabled; channel={}", RedisBallPublisher.CHANNEL);
+    }
 
     @Bean
     RedisMessageListenerContainer liveRedisListener(
@@ -50,8 +57,6 @@ public class RedisLiveConfig {
                     java.nio.charset.StandardCharsets.UTF_8
             );
 
-            log.debug("Redis message received: {}", payload);
-
             try {
                 if (payload.startsWith("commentary:")) {
 
@@ -62,15 +67,15 @@ public class RedisLiveConfig {
                     matches.commentaryUpdated(Long.parseLong(sequence));
 
                 } else {
-
-                    log.debug("Refreshing match data from Redis notification");
+                    long sequence = Long.parseLong(payload);
+                    log.info("Redis ball notification received seq={}", sequence);
 
                     matches.refreshFromStore();
                 }
 
             } catch (NumberFormatException e) {
 
-                log.warn("Invalid commentary sequence received: {}", payload, e);
+                log.warn("Invalid Redis sequence notification received");
 
             } catch (RuntimeException e) {
 

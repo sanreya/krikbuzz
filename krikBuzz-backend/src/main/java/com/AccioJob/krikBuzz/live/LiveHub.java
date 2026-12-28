@@ -59,6 +59,9 @@ public class LiveHub {
         Client client = clients.remove(session.getId());
         if (client != null) client.open = false;
     }
+    public synchronized int subscriberCount(String matchId) {
+        return (int) clients.values().stream().filter(c -> c.open && c.matchId.equals(matchId)).count();
+    }
     private String encode(Ball ball) {
         return json.writeValueAsString(Map.of("type", "ball", "matchId", ball.matchId(),
                 "seq", ball.seq(), "ball", ball));
