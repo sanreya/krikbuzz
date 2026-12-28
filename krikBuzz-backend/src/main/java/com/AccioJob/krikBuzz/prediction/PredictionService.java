@@ -68,6 +68,18 @@ public class PredictionService {
         window.setActualRuns(runs);
         window.setActualBucket(actual);
         windows.save(window);
+        // Open the next window in the same transaction as the final ball.
+        // Subscribers can fetch it as soon as the ball is broadcast.
+        boolean inningsEnded = ball.legalBalls() >= 120 || ball.wickets() >= 10;
+        if (!(inningsEnded && ball.innings() == 2)) {
+            int nextInnings = inningsEnded ? ball.innings() + 1 : ball.innings();
+            int nextOver = inningsEnded ? 1 : ball.legalBalls() / 6 + 1;
+            Instant opensAt = Instant.now();
+            if (windows.findByMatchIdAndInningsAndOver(ball.matchId(), nextInnings, nextOver).isEmpty()) {
+                windows.save(PredictionWindow.builder().matchId(ball.matchId()).innings(nextInnings)
+                        .over(nextOver).opensAt(opensAt).closesAt(opensAt.plus(duration)).build());
+            }
+        }
         for (Prediction p : predictions.findByWindowId(window.getId())) {
             p.setPoints(p.getBucket().pointsFor(actual));
             predictions.save(p);

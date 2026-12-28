@@ -516,7 +516,11 @@ function LiveMatchPage() {
         {simError && <div className="inline-notice error-notice" role="alert">{simError}</div>}
 
         <FanChat key={score.id} matchId={score.id} userName={user?.name} />
-        <PredictionPanel matchId={score.id} canPredict={user?.role === 'FAN'} />
+        <PredictionPanel key={score.id} matchId={score.id} canPredict={user?.role === 'FAN'}
+          startTime={score.startTime}
+          boundarySeq={balls.reduce((seq, ball) =>
+            (ball.legal && ball.legalBalls > 0 && ball.legalBalls % 6 === 0) || ball.wickets >= 10
+              ? Math.max(seq, ball.seq) : seq, 0)} />
 
         <section className="recent-section">
           <div className="section-heading"><div><span className="eyebrow">THE LAST SIX</span><h2>Recent balls</h2></div><span className="subtle-label">{balls.length} deliveries</span></div>

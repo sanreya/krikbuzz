@@ -19,43 +19,68 @@ const choices: { value: Bucket; label: string }[] = [
   { value: '11+', label: '11+ runs' },
 ]
 
-export function PredictionPanel({ matchId, canPredict }: { matchId: string; canPredict: boolean }) {
+export function PredictionPanel({ matchId, canPredict, boundarySeq, startTime }: {
+  matchId: string
+  canPredict: boolean
+  boundarySeq: number
+  startTime?: string | null
+}) {
   const [windowState, setWindowState] = useState<WindowState | null>(null)
   const [leaders, setLeaders] = useState<Leader[]>([])
   const [now, setNow] = useState(Date.now())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (signal: AbortSignal) => {
     try {
       const [state, board] = await Promise.all([
-        api.get<WindowState>(`/matches/${encodeURIComponent(matchId)}/predictions`),
-        api.get<Leader[]>(`/matches/${encodeURIComponent(matchId)}/leaderboard`),
+        api.get<WindowState>(`/matches/${encodeURIComponent(matchId)}/predictions`, { signal }),
+        api.get<Leader[]>(`/matches/${encodeURIComponent(matchId)}/leaderboard`, { signal }),
       ])
+      if (signal.aborted) return false
       setWindowState(state.data)
       setLeaders(board.data)
       setError('')
+      return Boolean(state.data.closesAt)
     } catch (e) {
-      setError(getApiError(e, 'Could not load predictions.'))
+      if (!signal.aborted) setError(getApiError(e, 'Could not load predictions.'))
+      return false
     }
   }, [matchId])
   useEffect(() => {
-    void refresh()
-    const poll = window.setInterval(() => void refresh(), 3000)
+    const controller = new AbortController()
+    let retry: number | undefined
+    const startsAt = startTime ? Date.parse(startTime) : NaN
+    const futureStart = Number.isFinite(startsAt) && startsAt > Date.now()
+    void refresh(controller.signal).then((hasWindow) => {
+      if (!controller.signal.aborted && !hasWindow && !futureStart) {
+        retry = window.setTimeout(() => void refresh(controller.signal), 4000)
+      }
+    })
+    const startTimer = futureStart
+      ? window.setTimeout(() => void refresh(controller.signal), Math.min(startsAt - Date.now() + 4000, 2147483647))
+      : undefined
     const clock = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => { window.clearInterval(poll); window.clearInterval(clock) }
-  }, [refresh])
+    return () => {
+      controller.abort()
+      window.clearTimeout(retry)
+      window.clearTimeout(startTimer)
+      window.clearInterval(clock)
+    }
+  }, [refresh, boundarySeq, canPredict, startTime])
   const seconds = windowState?.closesAt ? Math.max(0, Math.ceil((Date.parse(windowState.closesAt) - now) / 1000)) : 0
   const open = Boolean(windowState?.open && seconds > 0)
   const countdown = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
   async function submit(bucket: Bucket) {
     if (!windowState?.innings || !windowState.over) return
+    const { innings, over } = windowState
     setBusy(true)
     setError('')
     try {
       await api.post(`/matches/${encodeURIComponent(matchId)}/predictions`, {
-        innings: windowState.innings, over: windowState.over, bucket,
+        innings, over, bucket,
       })
-      await refresh()
+      setWindowState((current) => current && current.innings === innings && current.over === over
+        ? { ...current, myBucket: bucket } : current)
     } catch (e) {
       setError(getApiError(e, 'Could not save your prediction.'))
     } finally { setBusy(false) }
