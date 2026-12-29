@@ -29,6 +29,7 @@ public class LiveSocketConfig implements WebSocketConfigurer {
             @Override public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
                 hub.remove(session);
             }
-        }, "/matches/demo/live-socket");
+        }, "/matches/demo/live-socket")
+        .setAllowedOrigins("https://krikbuzz-pink.vercel.app");
     }
 }
