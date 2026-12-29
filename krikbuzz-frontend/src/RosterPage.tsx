@@ -2,13 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Pencil, Plus, Trash2, X } from 'lucide-react'
 import { api, getApiError } from './api'
+import { PlayerDetails, PlayerPicker } from './PlayerPicker'
+import type { RosterPlayer } from './playerRoster'
 import './RosterPage.css'
 
 type Kind = 'players' | 'teams'
-type Player = {
-  id: number; name: string; country: string; dateOfBirth?: string | null
-  battingStyle?: string | null; bowlingStyle?: string | null; role?: string | null; imageUrl?: string | null
-}
+type Player = RosterPlayer
 type Team = { id: number; name: string; shortName: string; country?: string | null; logoUrl?: string | null; playerIds: number[] }
 type Form = {
   name: string; country: string; dateOfBirth: string; battingStyle: string; bowlingStyle: string
@@ -135,12 +134,10 @@ function RosterEditor({ kind }: { kind: Kind }) {
           </> : <>
             <label>Short name<input required maxLength={20} value={form.shortName} onChange={(e) => field('shortName', e.target.value)} /></label>
             <label>Logo URL<input type="url" value={form.logoUrl} onChange={(e) => field('logoUrl', e.target.value)} /></label>
-            <fieldset className="roster-picker"><legend>Team players</legend>
-              {players.length ? players.map((p) => <label key={p.id}><input type="checkbox" checked={form.playerIds.includes(p.id)}
-                onChange={(e) => setForm((old) => ({ ...old, playerIds: e.target.checked
-                  ? [...old.playerIds, p.id] : old.playerIds.filter((id) => id !== p.id) }))} /> {p.name}</label>)
-                : <span>No players available. Add players first.</span>}
-            </fieldset>
+            <div className="roster-full"><h3>Team roster</h3><p className="picker-help">Choose the players available to this team. Set the playing XI and captain in Squads.</p>
+              <PlayerPicker players={players} selectedIds={form.playerIds} onToggle={(id, selected) =>
+                setForm((old) => ({ ...old, playerIds: selected ? [...old.playerIds, id] : old.playerIds.filter((value) => value !== id) }))} />
+            </div>
           </>}
           <div className="roster-actions"><button className="button button-primary" disabled={busy}>Save {singular}</button>
             <button type="button" className="button button-secondary" disabled={busy} onClick={() => setEditing(null)}>Cancel</button></div>
@@ -149,7 +146,7 @@ function RosterEditor({ kind }: { kind: Kind }) {
       <section className="roster-panel">
         <div className="roster-panel-head"><h2>All {kind}</h2><span className="count-chip">{items.length}</span></div>
         {loading ? <p>Loading…</p> : items.length === 0 ? <p>No {kind} yet.</p> : items.map((item) =>
-          <div className="roster-row" key={item.id}>
+          <div className="roster-entry" key={item.id}><div className="roster-row">
             <div><strong>{item.name}</strong><small>{'shortName' in item
               ? `${item.shortName} · ${item.playerIds.length} players`
               : [item.country, item.role ? pretty(item.role) : ''].filter(Boolean).join(' · ')}</small></div>
@@ -160,6 +157,11 @@ function RosterEditor({ kind }: { kind: Kind }) {
                 <button className="icon-button" aria-label={`Edit ${item.name}`} onClick={() => open(item)}><Pencil size={16} /></button>
                 <button className="icon-button" aria-label={`Delete ${item.name}`} onClick={() => { setDeleting(item.id); setError(''); setNotice('') }}><Trash2 size={16} /></button>
               </div>}
+          </div>
+          {'shortName' in item && <details className="team-roster-details"><summary>View team players</summary>
+            {item.playerIds.length ? <div className="player-grid">{players.filter((p) => item.playerIds.includes(p.id)).map((p) =>
+              <div className="player-card" key={p.id}><PlayerDetails player={p} /></div>)}</div> : <p className="player-empty">No players assigned.</p>}
+          </details>}
           </div>)}
       </section>
     </div>

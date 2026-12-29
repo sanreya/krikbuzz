@@ -13,7 +13,16 @@ A cricket match centre with a Spring Boot backend and a responsive React client.
 
 ## Run locally
 
-Install JDK 25, PostgreSQL and Node.js compatible with the frontend's Vite version. Create a PostgreSQL database named `krikbuzz`. From the repository root, start the backend in PowerShell.
+Install JDK 25, PostgreSQL, Docker and Node.js compatible with the frontend's
+Vite version. The local Maven run uses the `local` Spring profile and connects
+to PostgreSQL at `localhost:5432/krikbuzz` and Redis at `localhost:6379`.
+Start Redis from the repository root.
+
+```powershell
+docker compose -f krikBuzz-backend/compose.local.yml up -d redis
+```
+
+Start the backend in PowerShell.
 
 ```powershell
 cd krikBuzz-backend
@@ -21,6 +30,27 @@ cd krikBuzz-backend
 ```
 
 The backend defaults to port 8080 and connects to `localhost:5432/krikbuzz`. Override the connection before starting if needed.
+
+The local profile enables Redis live delivery and leaderboard caching. If your
+terminal has remote connection variables from an earlier deployment, remove
+the overrides before starting locally. Set `SPRING_DATA_REDIS_URL` to
+`redis://localhost:6379` and `LIVE_REDIS_ENABLED` to `true` if needed.
+The local profile expects an existing schema and disables Flyway for that
+reason. For a new empty database, start once with `SPRING_FLYWAY_ENABLED=true`.
+For an IDE run, select the `local` Spring profile.
+
+To run the local backend against Upstash instead, use the launcher from the
+repository root.
+
+```powershell
+.\krikBuzz-backend\start-upstash-local.ps1
+```
+
+Paste the full Redis connection URL from the Upstash console at the hidden
+prompt. The launcher uses the local PostgreSQL database and enables Redis
+live delivery and leaderboard caching for that process. Check the console
+for `Redis live delivery enabled` and, when a ball is generated,
+`Redis ball published` and `Redis ball notification received`.
 
 ```powershell
 $env:DATABASE_URL = "jdbc:postgresql://localhost:5432/krikbuzz"

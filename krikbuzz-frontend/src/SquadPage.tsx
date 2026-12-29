@@ -2,10 +2,13 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api, getApiError } from './api'
+import { PlayerPicker } from './PlayerPicker'
+import { playerRoleLabel } from './playerRoster'
+import type { RosterPlayer } from './playerRoster'
 import './RosterPage.css'
 
 type Team = { id: number; name: string; shortName: string; playerIds: number[] }
-type Player = { id: number; name: string; role?: string | null }
+type Player = RosterPlayer
 type SavedSquad = { teamId: number; playerIds: number[]; captainId: number | null }
 
 const formatRole = (role?: string | null) =>
@@ -19,6 +22,8 @@ export function SquadPage() {
   const [captainId, setCaptainId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadedSquadTeamId, setLoadedSquadTeamId] = useState<number | null>(null)
+  const [squadLoadFailed, setSquadLoadFailed] = useState(false)
+  const [allPlayers, setAllPlayers] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -44,7 +49,10 @@ export function SquadPage() {
         setCaptainId(data.captainId)
       })
       .catch((requestError: unknown) => {
-        if (!cancelled) setError(getApiError(requestError, 'Could not load this team’s saved squad.'))
+        if (!cancelled) {
+          setSquadLoadFailed(true)
+          setError(getApiError(requestError, 'Could not load this team’s saved squad. Switch teams to retry.'))
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadedSquadTeamId(teamId)
@@ -59,6 +67,8 @@ export function SquadPage() {
     setPlayerIds([])
     setCaptainId(null)
     setLoadedSquadTeamId(null)
+    setSquadLoadFailed(false)
+    setAllPlayers(false)
     setError('')
     setNotice('')
   }
@@ -137,19 +147,29 @@ export function SquadPage() {
       <section className="roster-panel">
         <div className="roster-panel-head"><div><h2>{selectedTeam?.name ?? 'Playing XI'}</h2><p>Choose exactly 11 players. Selected players will be assigned to this team.</p></div>
           <span className="count-chip">{playerIds.length}/11</span></div>
-        {squadLoading ? <p>Loading saved squad…</p> : <fieldset className="roster-picker squad-picker">
-          <legend>Available players</legend>
-          {players.map((player) => <label key={player.id}>
-            <input id={`squad-player-${player.id}`} name="playerIds" type="checkbox" checked={playerIds.includes(player.id)}
-              disabled={playerIds.length >= 11 && !playerIds.includes(player.id)}
-              onChange={(event) => togglePlayer(player.id, event.target.checked)} />
-            {player.name}{player.role ? ` (${formatRole(player.role)})` : ''}
-          </label>)}
-        </fieldset>}
-        <p>The XI needs at least one wicketkeeper and one bowler or all rounder.</p>
+        {squadLoading ? <p>Loading saved squad…</p> : squadLoadFailed ? <p>Switch teams to retry loading this squad.</p> : <>
+          <div className="squad-requirements" aria-label="Playing XI requirements">
+            <span className={selectedPlayers.some((p) => p.role === 'WICKET_KEEPER') ? 'met' : ''}>Wicketkeeper</span>
+            <span className={selectedPlayers.some((p) => p.role === 'BOWLER' || p.role === 'ALL_ROUNDER') ? 'met' : ''}>Bowler or all rounder</span>
+            <span className={captainId !== null ? 'met' : ''}>Captain</span>
+          </div>
+          <div className="squad-selected"><h3>Selected playing XI</h3>
+            {selectedPlayers.length ? <ol>{selectedPlayers.map((p) => <li key={p.id}>
+              <span><strong>{p.name}</strong><small>{playerRoleLabel(p.role)}{p.id === captainId ? ' · Captain' : ''}</small></span>
+              <button type="button" className="player-selected-filter" onClick={() => togglePlayer(p.id, false)} aria-label={`Remove ${p.name}`}>Remove</button>
+            </li>)}</ol> : <p>Select players below to build the XI.</p>}
+          </div>
+          <h3>Available players</h3><p className="picker-help">Select up to 11 players. Players selected from the directory will be assigned to this team.</p>
+          {!!selectedTeam?.playerIds.length && <div className="squad-scope">
+            <button type="button" className="player-selected-filter" aria-pressed={!allPlayers} onClick={() => setAllPlayers(false)}>Team roster</button>
+            <button type="button" className="player-selected-filter" aria-pressed={allPlayers} onClick={() => setAllPlayers(true)}>All players</button>
+          </div>}
+          <PlayerPicker players={allPlayers || !selectedTeam?.playerIds.length ? players : players.filter((p) => selectedTeam.playerIds.includes(p.id) || playerIds.includes(p.id))}
+            selectedIds={playerIds} limit={11} onToggle={togglePlayer} />
+        </>}
       </section>
       <div className="roster-actions">
-        <button className="button button-primary" disabled={busy || squadLoading}>{busy ? 'Saving squad…' : 'Save team squad'}</button>
+        <button className="button button-primary" disabled={busy || squadLoading || squadLoadFailed}>{busy ? 'Saving squad…' : 'Save team squad'}</button>
         <Link className="button button-secondary" to="/admin/schedule">Cancel</Link>
       </div>
     </form>}
