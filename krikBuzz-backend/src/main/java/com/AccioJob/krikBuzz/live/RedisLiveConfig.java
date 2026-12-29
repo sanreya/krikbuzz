@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.event.EventListener;
 
+import org.springframework.core.annotation.Order;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -42,6 +43,40 @@ public class RedisLiveConfig {
      * 1. Redis configuration diagnostics.
      * This logs the factory type without exposing credentials.
      */
+
+    @Bean
+    @Order(2)
+    ApplicationRunner startRedisListenerAfterDiagnostics(
+            RedisMessageListenerContainer container,
+            StringRedisTemplate redis) {
+
+        return args -> {
+
+            log.info("Attempting to start Redis listener...");
+
+            try {
+
+                String response = redis.getConnectionFactory()
+                        .getConnection()
+                        .ping();
+
+                log.info("Redis pre-start PING: {}", response);
+
+                container.start();
+
+                log.info("Redis listener started successfully.");
+
+            } catch (Exception e) {
+
+                log.error(
+                        "Redis listener could not start. "
+                                + "Application will remain running.",
+                        e
+                );
+            }
+        };
+    }
+
     @Bean
     ApplicationRunner redisConfigurationCheck(
             RedisConnectionFactory factory) {
@@ -123,10 +158,11 @@ public class RedisLiveConfig {
         RedisMessageListenerContainer container =
                 new RedisMessageListenerContainer();
 
-        container.setConnectionFactory(factory);
+        //TODO : UNCOMMENT THESE TWO LATER
+        //container.setConnectionFactory(factory);
+        //container.setRecoveryInterval(5000);
 
-        // Retry subscription if Redis becomes unavailable.
-        container.setRecoveryInterval(5000);
+        container.setAutoStartup(false);
 
         // Log errors occurring inside listener processing.
         container.setErrorHandler(error -> {
